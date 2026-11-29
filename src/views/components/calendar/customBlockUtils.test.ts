@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatBlockTime, isBlockTimeInRange, minuteAtPosition, parseBlockTime } from './customBlockUtils';
+import {
+    adjustEndTime,
+    formatBlockTime,
+    isBlockTimeInRange,
+    minuteAtPosition,
+    parseBlockTime,
+} from './customBlockUtils';
 
 describe('parseBlockTime', () => {
     it('parses 12-hour and 24-hour times, rounding to 15 minutes', () => {
@@ -12,8 +18,26 @@ describe('parseBlockTime', () => {
     it('rejects malformed times', () => {
         expect(parseBlockTime('')).toBeNull();
         expect(parseBlockTime('13:00pm')).toBeNull();
-        expect(parseBlockTime('8')).toBeNull();
         expect(parseBlockTime('830')).toBeNull();
+        expect(parseBlockTime('24')).toBeNull();
+        expect(parseBlockTime('9:30x')).toBeNull();
+        expect(parseBlockTime('9m')).toBeNull();
+    });
+
+    it('parses a bare hour as a 24-hour time', () => {
+        expect(parseBlockTime('8')).toBe(480);
+        expect(parseBlockTime('9')).toBe(540);
+        expect(parseBlockTime('13')).toBe(780);
+    });
+
+    it('parses a or p without the m, and mixed-case periods', () => {
+        expect(parseBlockTime('9:30a')).toBe(570);
+        expect(parseBlockTime('9:30p')).toBe(1290);
+        expect(parseBlockTime('9p')).toBe(1260);
+        expect(parseBlockTime('9:30 A')).toBe(570);
+        expect(parseBlockTime('12a')).toBe(0);
+        expect(parseBlockTime('11:00 Am')).toBe(660);
+        expect(parseBlockTime('11:00 aM')).toBe(660);
     });
 
     it('parses hours with am or pm and no minutes, in any case', () => {
@@ -27,6 +51,31 @@ describe('parseBlockTime', () => {
         expect(parseBlockTime('2:00am')).toBe(120);
         expect(parseBlockTime('11:00pm')).toBe(1380);
         expect(formatBlockTime(120)).toBe('2:00am');
+    });
+});
+
+describe('adjustEndTime', () => {
+    it('keeps an end time already after the start', () => {
+        expect(adjustEndTime(480, 540)).toBe(540);
+    });
+
+    it('moves the end time an hour past a start at or after it', () => {
+        expect(adjustEndTime(540, 540)).toBe(600);
+        expect(adjustEndTime(600, 540)).toBe(660);
+    });
+
+    it('caps the adjusted end time at 11:45pm', () => {
+        expect(adjustEndTime(1410, 600)).toBe(1425);
+        expect(adjustEndTime(1410, 600, 1440)).toBe(1425);
+    });
+
+    it('caps the adjusted end time at the given max', () => {
+        expect(adjustEndTime(1230, 540, 1260)).toBe(1260);
+    });
+
+    it('never moves the end time before the start', () => {
+        expect(adjustEndTime(1260, 540, 1260)).toBe(1260);
+        expect(adjustEndTime(1320, 540, 1260)).toBe(1320);
     });
 });
 
