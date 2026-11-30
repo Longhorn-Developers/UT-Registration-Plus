@@ -40,7 +40,11 @@ const userScheduleHandler: MessageHandler<UserScheduleMessages> = {
             body,
         })
             .then(res => (response === 'json' ? res.json() : res.text()))
-            .then(sendResponse);
+            .then(sendResponse)
+            .catch(error => {
+                console.error('Failed to fetch ' + url, error);
+                sendResponse(null);
+            });
     },
     validateLoginStatus({ sendResponse }) {
         validateLoginStatus().then(sendResponse);
