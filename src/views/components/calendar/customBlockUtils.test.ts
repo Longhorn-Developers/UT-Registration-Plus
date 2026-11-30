@@ -47,6 +47,43 @@ describe('parseBlockTime', () => {
         expect(parseBlockTime('12pm')).toBe(720);
     });
 
+    describe('time format regex', () => {
+        it.each([
+            ['5:00am', 300],
+            ['5:00a', 300],
+            ['5am', 300],
+            ['5', 300],
+            ['5:00', 300],
+            ['  9:30am  ', 570],
+            ['9 am', 540],
+            ['9:30 pm', 1290],
+            ['12:30am', 30],
+            ['12:30pm', 750],
+            ['0', 0],
+            ['23:59', 1425],
+        ])('accepts %j', (input, expected) => {
+            expect(parseBlockTime(input)).toBe(expected);
+        });
+
+        it.each([
+            '9:5', // minutes must be two digits
+            '9:60', // minutes must be 00-59
+            '5 :00', // no space before the colon
+            '9:30 a m', // period can't be split
+            '9:30amx', // no trailing characters
+            '9:30pmm',
+            'am', // hour is required
+            ':30',
+            '-5',
+            '123',
+            '0am', // 12-hour times start at 1
+            '13am',
+            '5.30',
+        ])('rejects %j', input => {
+            expect(parseBlockTime(input)).toBeNull();
+        });
+    });
+
     it('does not clamp times outside the grid to its bounds', () => {
         expect(parseBlockTime('2:00am')).toBe(120);
         expect(parseBlockTime('11:00pm')).toBe(1380);
