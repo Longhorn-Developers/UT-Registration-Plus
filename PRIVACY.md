@@ -33,4 +33,4 @@ On Firefox, our data collection and transmission practices are subject to and fo
 
 You can delete saved courses and schedules in the extension or uninstall it to remove its local data from that browser. Exported files and shared copies remain wherever you saved or sent them.
 
-We retain diagnostic reports for 90 days (need to confirm retention period) and submitted feedback for 90 days (needs confirmation). For privacy questions or requests to access or delete information you submitted, contact Longhorn Developers at contact@longhorns.dev.
+We retain diagnostic reports and submitted feedback for 90 days. For privacy questions or requests to access or delete information you submitted, contact Longhorn Developers at contact@longhorns.dev.
