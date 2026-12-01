@@ -16,7 +16,7 @@ export default interface TabManagementMessages {
      *
      * @returns The settings page's tab
      */
-    switchToSettingsTab: () => chrome.tabs.Tab;
+    switchToSettingsTab: () => browser.Tabs.Tab;
 
     /**
      * Gets the ID of the current tab (the tab that sent the message)
