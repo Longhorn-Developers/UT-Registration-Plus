@@ -6,6 +6,7 @@ import {
     isBlockTimeInRange,
     minuteAtPosition,
     parseBlockTime,
+    resolveBlockTime,
 } from './customBlockUtils';
 
 describe('parseBlockTime', () => {
@@ -113,6 +114,41 @@ describe('adjustEndTime', () => {
     it('never moves the end time before the start', () => {
         expect(adjustEndTime(1260, 540, 1260)).toBe(1260);
         expect(adjustEndTime(1320, 540, 1260)).toBe(1320);
+    });
+});
+
+describe('resolveBlockTime', () => {
+    // Grid of 8am-9pm
+    const min = 480;
+    const max = 1260;
+
+    it('caps times outside the grid to its bounds', () => {
+        expect(resolveBlockTime('23', min, max)).toBe(1260);
+        expect(resolveBlockTime('11pm', min, max)).toBe(1260);
+        expect(resolveBlockTime('2:00am', min, max)).toBe(480);
+        expect(resolveBlockTime('0', min, max)).toBe(480);
+    });
+
+    it('reads a time without am/pm as pm when the am reading is before the grid', () => {
+        expect(resolveBlockTime('1', min, max)).toBe(780);
+        expect(resolveBlockTime('7', min, max)).toBe(1140);
+        expect(resolveBlockTime('9', min, max)).toBe(540);
+        expect(resolveBlockTime('12', min, max)).toBe(720);
+        expect(resolveBlockTime('1am', min, max)).toBe(480);
+        expect(resolveBlockTime('0:53', min, max)).toBe(480);
+    });
+
+    it('reads a time without am/pm as the first reading after the given time', () => {
+        expect(resolveBlockTime('6', min, max, 540)).toBe(1080);
+        expect(resolveBlockTime('6:30', min, max, 540)).toBe(1110);
+        expect(resolveBlockTime('11', min, max, 540)).toBe(660);
+        expect(resolveBlockTime('9', min, max, 540)).toBe(1260);
+        expect(resolveBlockTime('6am', min, max, 540)).toBe(480);
+    });
+
+    it('rejects malformed times', () => {
+        expect(resolveBlockTime('', min, max)).toBeNull();
+        expect(resolveBlockTime('9:30x', min, max, 540)).toBeNull();
     });
 });
 

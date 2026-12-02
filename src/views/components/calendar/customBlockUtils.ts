@@ -27,8 +27,19 @@ export function parseBlockTime(value: string): number | null {
     const period = match[3]?.toLowerCase();
     if (period ? hours < 1 || hours > 12 : hours > 23) return null;
     const total = (period ? (hours % 12) + (period === 'p' ? 12 : 0) : hours) * 60 + minutes;
-    // Not clamped to the visible grid so the form can report out-of-range times instead of silently correcting them
+    // Not clamped to the visible grid here; resolveBlockTime caps it once the field is committed
     return Math.min(1425, Math.round(total / 15) * 15);
+}
+
+// Reads a time typed without am/pm as pm when its am reading is before the grid or not after `after`, then caps it to the grid
+export function resolveBlockTime(value: string, min: number, max: number, after = -1): number | null {
+    const time = parseBlockTime(value);
+    if (time === null) return null;
+    // Checked on the typed hour, not the rounded time, so 0:53 stays am and 11:53 can still read as pm
+    const hour = Number.parseInt(value.trim(), 10);
+    const ambiguous = !/[ap]/i.test(value) && hour >= 1 && hour <= 11;
+    const resolved = ambiguous && (time < min || time <= after) ? time + 720 : time;
+    return Math.min(Math.max(resolved, min), max);
 }
 
 // Pushes the end time an hour past the start when the start is moved to or after it, capped at max (and 11:45pm)
