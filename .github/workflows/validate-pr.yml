@@ -11,7 +11,49 @@ on:
 jobs:
   main:
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
     steps:
+      - name: Welcome contributor
+        if: github.event.action == 'opened'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Fine-grained token from a Longhorn Developers member, authorized for the org with Members: read.
+          ORG_MEMBERS_READ_TOKEN: ${{ secrets.ORG_MEMBERS_READ_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          comments="repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments"
+          existing=$(gh api --paginate "$comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- utrp-pr-welcome -->"))) | .id')
+
+          membership=unknown
+          if [[ -n "$ORG_MEMBERS_READ_TOKEN" ]]; then
+            membership=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' \
+              --header "Authorization: Bearer ${ORG_MEMBERS_READ_TOKEN}" \
+              "${GITHUB_API_URL}/orgs/Longhorn-Developers/members/${PR_AUTHOR}") || membership=unknown
+          fi
+
+          docs="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${DEFAULT_BRANCH}"
+          body="<!-- utrp-pr-welcome -->"$'\n'"Thanks for contributing to UTRP! See our [contributing guide](${docs}/CONTRIBUTING.md) for setup, tests, and PR conventions."
+          case "$membership" in
+            204) ;;
+            404) body+=$'\n\n'"Please also read our [Code of Conduct](${docs}/CODE_OF_CONDUCT.md)." ;;
+            *)
+              echo '::warning::Unable to check Longhorn Developers membership. Verify ORG_MEMBERS_READ_TOKEN and its organization access.'
+              # Preserve a previous membership result when a rerun cannot check it.
+              if [[ -n "$existing" ]]; then
+                exit 0
+              fi
+              ;;
+          esac
+
+          if [[ -n "$existing" ]]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing%%$'\n'*}" -f "body=${body}" --silent
+          else
+            gh api --method POST "$comments" -f "body=${body}" --silent
+          fi
       - uses: amannn/action-semantic-pull-request@v3.2.6
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
