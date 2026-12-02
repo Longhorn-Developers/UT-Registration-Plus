@@ -17,5 +17,7 @@
 ## Checklist
 
 - [ ] I read the [contributing guide](https://github.com/Longhorn-Developers/UT-Registration-Plus/blob/main/CONTRIBUTING.md) and agree to license my contribution under UTRP's [MIT License](https://github.com/Longhorn-Developers/UT-Registration-Plus/blob/main/LICENSE.md).
+- [ ] I read and agree to follow the [Code of Conduct](https://github.com/Longhorn-Developers/UT-Registration-Plus/blob/main/CODE_OF_CONDUCT.md).
+- [ ] I am in the [Longhorn Developers Discord](https://discord.gg/7pQDBGdmb7).
 - [ ] I have the right to contribute everything in this PR.
 - [ ] This PR has one purpose and contains only changes needed for it.
