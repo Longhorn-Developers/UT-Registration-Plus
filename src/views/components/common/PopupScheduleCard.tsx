@@ -8,8 +8,6 @@ import DotsSixVerticalIcon from '~icons/ph/dots-six-vertical';
 import ScheduleTotalHoursAndCourses from './ScheduleTotalHoursAndCourses';
 import { SortableListDragHandle } from './SortableListDragHandle';
 
-const DOUBLE_CLICK_DELAY_MS = 250;
-
 /**
  * Props for PopupScheduleCard
  */
@@ -53,8 +51,7 @@ export default function PopupScheduleCard({
                     type='button'
                     className='flex flex-1 min-w-0 items-center gap-spacing-4 bg-transparent py-spacing-4 pl-spacing-3 pr-spacing-5 text-left'
                     onClick={e => {
-                        if (e.detail > 1) return;
-                        setTimeout(onClick, e.detail === 0 ? 0 : DOUBLE_CLICK_DELAY_MS);
+                        if (e.detail <= 1 || isActive) onClick();
                     }}
                 >
                     <ScheduleTotalHoursAndCourses

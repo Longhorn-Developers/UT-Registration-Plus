@@ -42,7 +42,7 @@ export default function PopupMain(): JSX.Element {
     const deleteScheduleWithPrompt = useDeleteSchedule();
 
     const handleScheduleClick = (scheduleId: string) => {
-        setIsCollapsed(scheduleId === activeSchedule.id && !isCollapsed);
+        setIsCollapsed(collapsed => scheduleId === activeSchedule.id && !collapsed);
         switchSchedule(scheduleId);
     };
 
