@@ -7,7 +7,7 @@ import Divider from '@views/components/common/Divider';
 import Text from '@views/components/common/Text/Text';
 import { useEnforceScheduleLimit } from '@views/hooks/useEnforceScheduleLimit';
 import useReportIssueDialog from '@views/hooks/useReportIssueDialog';
-import useSchedules, { getActiveSchedule, replaceSchedule } from '@views/hooks/useSchedules';
+import useSchedules, { getActiveSchedule, replaceSchedule, switchSchedule } from '@views/hooks/useSchedules';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import CalendarDotsFillIcon from '~icons/ph/calendar-dots-fill';
@@ -36,7 +36,13 @@ export default function PopupMain(): JSX.Element {
     // const [isRefreshing, setIsRefreshing] = useState(false);
     const [funny, setFunny] = useState<string>('');
     const [isDeleting, setIsDeleting] = useState(false);
+    const [isCollapsed, setIsCollapsed] = useState(false);
     const showReportIssueDialog = useReportIssueDialog();
+
+    const handleScheduleClick = (scheduleId: string) => {
+        setIsCollapsed(scheduleId === activeSchedule.id && !isCollapsed);
+        switchSchedule(scheduleId);
+    };
 
     const enforceScheduleLimit = useEnforceScheduleLimit();
     const handleAddSchedule = () => {
@@ -138,8 +144,14 @@ export default function PopupMain(): JSX.Element {
                         UserScheduleStore.set({ schedules: reordered, activeIndex });
                     }}
                     renderItem={schedule => (
-                        <PopupScheduleCard schedule={schedule} isDeleting={isDeleting}>
+                        <PopupScheduleCard
+                            schedule={schedule}
+                            isActive={schedule.id === activeSchedule.id}
+                            isDeleting={isDeleting}
+                            onClick={() => handleScheduleClick(schedule.id)}
+                        >
                             {!isDeleting &&
+                                !isCollapsed &&
                                 schedule.id === activeSchedule.id &&
                                 (activeSchedule.courses.length > 0 ? (
                                     <SortableList
