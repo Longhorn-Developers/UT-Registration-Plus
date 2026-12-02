@@ -21,7 +21,15 @@ import ProhibitIcon from '~icons/ph/prohibit';
 import TrashIcon from '~icons/ph/trash';
 import XIcon from '~icons/ph/x';
 import styles from './CustomBlockForm.module.scss';
-import { BLOCK_DAYS, DEFAULT_BLOCK, formatBlockTime, isBlockTimeInRange, parseBlockTime } from './customBlockUtils';
+import {
+    adjustEndTime,
+    BLOCK_DAYS,
+    DEFAULT_BLOCK,
+    formatBlockTime,
+    isBlockTimeInRange,
+    parseBlockTime,
+    resolveBlockTime,
+} from './customBlockUtils';
 
 interface Props {
     block?: CustomBlock;
@@ -81,11 +89,15 @@ function BlockTimeInput({
     placeholder,
     value,
     onChange,
+    parse,
+    onCommit,
 }: {
     label: string;
     placeholder: string;
     value: string;
     onChange: (value: string) => void;
+    parse: (value: string) => number | null;
+    onCommit?: (minutes: number) => void;
 }) {
     return (
         <div className='relative h-[35px] min-w-[65px] inline-flex items-center'>
@@ -102,8 +114,10 @@ function BlockTimeInput({
                 spellCheck={false}
                 onChange={event => onChange(event.target.value)}
                 onBlur={() => {
-                    const time = parseBlockTime(value);
-                    if (time !== null) onChange(formatBlockTime(time));
+                    const time = parse(value);
+                    if (time === null) return;
+                    onChange(formatBlockTime(time));
+                    onCommit?.(time);
                 }}
             />
         </div>
@@ -135,22 +149,28 @@ export default function CustomBlockForm({ block, initialDraft, onSave, onClose, 
     const rangeText = `${formatBlockTime(gridStart)} – ${formatBlockTime(gridEnd)}`;
     const startMinutes = parseBlockTime(startTime);
     const endMinutes = parseBlockTime(endTime);
-    const validationErrors: string[] = [];
-    if (!draft.name.trim()) validationErrors.push('Enter a block name.');
-    if (!draft.days.length) validationErrors.push('Select at least one day.');
-    if (!draft.allDay) {
-        if (startMinutes === null) validationErrors.push('Enter a valid start time, such as 8:00am.');
-        if (endMinutes === null) validationErrors.push('Enter a valid end time, such as 1:15pm.');
-        if (startMinutes !== null && !isBlockTimeInRange(startMinutes, gridStart, gridEnd)) {
-            validationErrors.push(`Start time is outside ${rangeText}.`);
+    // True while the start time has been typed but not yet committed by leaving the field
+    const startPending = useRef(false);
+    const getValidationErrors = (start: number | null, end: number | null) => {
+        const errors: string[] = [];
+        if (!draft.name.trim()) errors.push('Enter a block name.');
+        if (!draft.days.length) errors.push('Select at least one day.');
+        if (!draft.allDay) {
+            if (start === null) errors.push('Enter a valid start time, such as 8:00am.');
+            if (end === null) errors.push('Enter a valid end time, such as 1:15pm.');
+            if (start !== null && !isBlockTimeInRange(start, gridStart, gridEnd)) {
+                errors.push(`Start time is outside ${rangeText}.`);
+            }
+            if (end !== null && !isBlockTimeInRange(end, gridStart, gridEnd)) {
+                errors.push(`End time is outside ${rangeText}.`);
+            }
+            if (start !== null && end !== null && start >= end) {
+                errors.push('End time must be after start time.');
+            }
         }
-        if (endMinutes !== null && !isBlockTimeInRange(endMinutes, gridStart, gridEnd)) {
-            validationErrors.push(`End time is outside ${rangeText}.`);
-        }
-        if (startMinutes !== null && endMinutes !== null && startMinutes >= endMinutes) {
-            validationErrors.push('End time must be after start time.');
-        }
-    }
+        return errors;
+    };
+    const validationErrors = getValidationErrors(startMinutes, endMinutes);
     const showValidation = submitted && validationErrors.length > 0;
     const daysText = Object.entries(DAY_MAP)
         .filter(([, day]) => draft.days.includes(day))
@@ -180,14 +200,25 @@ export default function CustomBlockForm({ block, initialDraft, onSave, onClose, 
     const submit = (event: FormEvent) => {
         event.preventDefault();
         setSubmitted(true);
-        if (validationErrors.length) return;
+        // Pressing Enter submits without leaving the field, so apply what leaving it would have done
+        let start = startMinutes;
+        let end = endMinutes;
+        if (!draft.allDay) {
+            start = resolveBlockTime(startTime, gridStart, gridEnd);
+            end = resolveBlockTime(endTime, gridStart, gridEnd, start ?? undefined);
+            if (startPending.current && start !== null && end !== null) end = adjustEndTime(start, end, gridEnd);
+            startPending.current = false;
+            if (start !== null) changeTime('startTime', formatBlockTime(start));
+            if (end !== null) changeTime('endTime', formatBlockTime(end));
+        }
+        if (getValidationErrors(start, end).length) return;
         void perform(() =>
             onSave(
                 {
                     ...draft,
                     name: draft.name.trim(),
-                    startTime: startMinutes ?? draft.startTime,
-                    endTime: endMinutes ?? draft.endTime,
+                    startTime: start ?? draft.startTime,
+                    endTime: end ?? draft.endTime,
                     days: Object.values(DAY_MAP).filter(day => draft.days.includes(day)),
                 },
                 draftAtUnsync
@@ -295,7 +326,17 @@ export default function CustomBlockForm({ block, initialDraft, onSave, onClose, 
                                             label='Start time'
                                             placeholder='8:00am'
                                             value={startTime}
-                                            onChange={value => changeTime('startTime', value)}
+                                            onChange={value => {
+                                                startPending.current = true;
+                                                changeTime('startTime', value);
+                                            }}
+                                            parse={value => resolveBlockTime(value, gridStart, gridEnd)}
+                                            onCommit={minutes => {
+                                                startPending.current = false;
+                                                if (endMinutes === null) return;
+                                                const end = adjustEndTime(minutes, endMinutes, gridEnd);
+                                                if (end !== endMinutes) changeTime('endTime', formatBlockTime(end));
+                                            }}
                                         />
                                         <MinusIcon className='h-6 w-6 shrink-0' aria-hidden />
                                         <BlockTimeInput
@@ -303,6 +344,9 @@ export default function CustomBlockForm({ block, initialDraft, onSave, onClose, 
                                             placeholder='9:00am'
                                             value={endTime}
                                             onChange={value => changeTime('endTime', value)}
+                                            parse={value =>
+                                                resolveBlockTime(value, gridStart, gridEnd, startMinutes ?? undefined)
+                                            }
                                         />
                                     </div>
                                 </div>
