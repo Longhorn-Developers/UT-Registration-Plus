@@ -46,7 +46,7 @@ Follow the surrounding TypeScript, React, and UnoCSS patterns. Use Biome for lin
 pnpm check
 pnpm dependencies:check
 pnpm check-types
-pnpm test
+pnpm test --run
 ```
 On the first run, install Chromium with `pnpm exec playwright install chromium`. For changes to a core user flow, run `pnpm test:storybook`. See the [behavior testing conventions](README.md#tests) for where to add coverage and how to mock extension messages.
 
