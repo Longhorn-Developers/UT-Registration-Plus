@@ -59,6 +59,6 @@ PR authors must join the [UTRP Discord](https://discord.gg/7pQDBGdmb7) before op
 1. Create a branch from `main` using `<type>/<short-description>`, such as `fix/calendar-course-conflicts`.
 2. Use [Conventional Commits](README.md#conventional-commits--branch-naming-convention) for commit messages and the PR title, such as `fix(calendar): show course conflicts`.
 3. Push to your fork and open a PR against `Longhorn-Developers/UT-Registration-Plus:main`.
-4. Explain what changed and why, link the related issue if there is one, and describe how you verified the change. Add screenshots for visible changes.
+4. Explain what changed and why, link the related issue if there is one, and describe how you verified the change. Add before and after screenshots (and screen recordings, if applicable) for visible changes.
 
 To report a bug, use the [bug reporting instructions](README.md#bug-reporting).
