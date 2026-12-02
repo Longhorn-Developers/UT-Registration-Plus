@@ -5,6 +5,7 @@ import { tabs } from '@shared/messages';
 import type { CalendarBackgroundMessages } from '@shared/messages/CalendarMessages';
 import { OptionsStore } from '@shared/storage/OptionsStore';
 import { CRX_PAGES } from '@shared/types/CRXPages';
+import browser from 'webextension-polyfill';
 
 const CALENDAR_TABS_KEY = 'calendarTabs';
 
@@ -15,55 +16,35 @@ type CalendarTabRecord = {
 type CalendarTabsState = Record<string, CalendarTabRecord>;
 
 const getCalendarTabsState = async (): Promise<CalendarTabsState> => {
-    const storage = await chrome.storage.session.get(CALENDAR_TABS_KEY);
+    const storage = await browser.storage.session.get(CALENDAR_TABS_KEY);
     return (storage[CALENDAR_TABS_KEY] as CalendarTabsState | undefined) ?? {};
 };
 
 const setCalendarTabRecord = async (tabId: number, record: CalendarTabRecord) => {
     const calendarTabs = await getCalendarTabsState();
     calendarTabs[tabId] = record;
-    await chrome.storage.session.set({ [CALENDAR_TABS_KEY]: calendarTabs });
+    await browser.storage.session.set({ [CALENDAR_TABS_KEY]: calendarTabs });
 };
 
-const removeCalendarTabRecord = async (tabId: number) => {
-    const calendarTabs = await getCalendarTabsState();
-    delete calendarTabs[tabId];
-    await chrome.storage.session.set({ [CALENDAR_TABS_KEY]: calendarTabs });
-};
-
+// Finds every open calendar tab, including ones session storage doesn't know about
+// (it's cleared on browser restart and extension update). Records are only used for ranking.
 const getTrackedCalendarTabs = async (): Promise<Array<{ record: CalendarTabRecord; tab: TabWithId }>> => {
-    const calendarUrl = chrome.runtime.getURL(CRX_PAGES.CALENDAR);
-    const calendarTabs = await getCalendarTabsState();
-    const trackedEntries = Object.entries(calendarTabs);
-    const validatedTabs = await Promise.all(
-        trackedEntries.map(async ([tabId, record]) => {
-            const numericTabId = Number(tabId);
-            try {
-                const tab = await chrome.tabs.get(numericTabId);
-                // The tab may still exist but have navigated away from the calendar
-                const currentUrl = tab.pendingUrl || tab.url;
-                if (tab.id === undefined || !currentUrl?.startsWith(calendarUrl)) {
-                    await removeCalendarTabRecord(numericTabId);
-                    return undefined;
-                }
+    const calendarUrl = browser.runtime.getURL(CRX_PAGES.CALENDAR);
+    const [calendarTabs, openTabs] = await Promise.all([getCalendarTabsState(), browser.tabs.query({})]);
 
-                return {
-                    record,
-                    tab: tab as TabWithId,
-                };
-            } catch {
-                await removeCalendarTabRecord(numericTabId);
-                return undefined;
-            }
+    return openTabs
+        .filter((tab): tab is TabWithId => {
+            const pendingUrl = 'pendingUrl' in tab && typeof tab.pendingUrl === 'string' ? tab.pendingUrl : undefined;
+            return (
+                tab.id !== undefined && tab.windowId !== undefined && !!(pendingUrl || tab.url)?.startsWith(calendarUrl)
+            );
         })
-    );
-
-    return validatedTabs.filter(tab => tab !== undefined);
+        .map(tab => ({ record: calendarTabs[tab.id] ?? { lastFocusedAt: 0 }, tab }));
 };
 
 const shouldReuseCalendarTab = async (tab: TabWithId): Promise<boolean> => {
     try {
-        const window = await chrome.windows.get(tab.windowId);
+        const window = await browser.windows.get(tab.windowId);
         return window.state !== 'minimized';
     } catch {
         return false;
@@ -85,7 +66,7 @@ const getMostRecentlyFocusedCalendarTab = async (): Promise<TabWithId | undefine
     return reusableTabs[0]?.tab;
 };
 
-const openCalendarTab = async (url: string, senderTab?: chrome.tabs.Tab): Promise<TabWithId> => {
+const openCalendarTab = async (url: string, senderTab?: browser.Tabs.Tab): Promise<TabWithId> => {
     const tab = await openNewTab(url, {
         tabIndex: senderTab?.index !== undefined ? senderTab.index + 1 : undefined,
         windowId: senderTab?.windowId,
@@ -104,7 +85,7 @@ const calendarBackgroundHandler: MessageHandler<CalendarBackgroundMessages> = {
     },
     async switchToCalendarTab({ data, sender, sendResponse }) {
         const { uniqueId } = data;
-        const calendarUrl = chrome.runtime.getURL(CRX_PAGES.CALENDAR);
+        const calendarUrl = browser.runtime.getURL(CRX_PAGES.CALENDAR);
         const trackedCalendarTab = await getMostRecentlyFocusedCalendarTab();
 
         if (
@@ -114,13 +95,20 @@ const calendarBackgroundHandler: MessageHandler<CalendarBackgroundMessages> = {
         ) {
             const tabid = trackedCalendarTab.id;
 
-            await chrome.tabs.update(tabid, { active: true });
-            await chrome.windows.update(trackedCalendarTab.windowId, {
+            await browser.tabs.update(tabid, { active: true });
+            await browser.windows.update(trackedCalendarTab.windowId, {
                 focused: true,
                 drawAttention: true,
             });
             await setCalendarTabRecord(tabid, { lastFocusedAt: Date.now() });
-            if (uniqueId !== undefined) await tabs.openCoursePopup({ uniqueId }, { tabId: tabid });
+            if (uniqueId !== undefined) {
+                // An unloaded tab (e.g. restored after a restart) isn't ready for messages, so load the course from the URL
+                if (trackedCalendarTab.discarded || trackedCalendarTab.status === 'unloaded') {
+                    await browser.tabs.update(tabid, { url: `${calendarUrl}?uniqueId=${uniqueId}` });
+                } else {
+                    await tabs.openCoursePopup({ uniqueId }, { tabId: tabid });
+                }
+            }
 
             sendResponse(trackedCalendarTab);
         } else {
