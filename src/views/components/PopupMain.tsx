@@ -5,6 +5,7 @@ import { OptionsStore } from '@shared/storage/OptionsStore';
 import { UserScheduleStore } from '@shared/storage/UserScheduleStore';
 import Divider from '@views/components/common/Divider';
 import Text from '@views/components/common/Text/Text';
+import useDeleteSchedule from '@views/hooks/useDeleteSchedule';
 import { useEnforceScheduleLimit } from '@views/hooks/useEnforceScheduleLimit';
 import useReportIssueDialog from '@views/hooks/useReportIssueDialog';
 import useSchedules, { getActiveSchedule, replaceSchedule, switchSchedule } from '@views/hooks/useSchedules';
@@ -36,9 +37,9 @@ export default function PopupMain(): JSX.Element {
 
     // const [isRefreshing, setIsRefreshing] = useState(false);
     const [funny, setFunny] = useState<string>('');
-    const [isDeleting, setIsDeleting] = useState(false);
     const [isCollapsed, setIsCollapsed] = useState(false);
     const showReportIssueDialog = useReportIssueDialog();
+    const deleteScheduleWithPrompt = useDeleteSchedule();
 
     const handleScheduleClick = (scheduleId: string) => {
         setIsCollapsed(scheduleId === activeSchedule.id && !isCollapsed);
@@ -133,10 +134,10 @@ export default function PopupMain(): JSX.Element {
                     </Text>
                     <div className='flex gap-spacing-2'>
                         <Button
-                            variant={isDeleting ? 'outline' : 'minimal'}
-                            color={isDeleting ? 'theme-red' : 'theme-black'}
-                            title='Delete schedules'
-                            onClick={() => setIsDeleting(!isDeleting)}
+                            variant='minimal'
+                            color='theme-black'
+                            title='Delete schedule'
+                            onClick={() => deleteScheduleWithPrompt(activeSchedule)}
                             icon={TrashIcon}
                         />
                         <Button
@@ -161,11 +162,9 @@ export default function PopupMain(): JSX.Element {
                         <PopupScheduleCard
                             schedule={schedule}
                             isActive={schedule.id === activeSchedule.id}
-                            isDeleting={isDeleting}
                             onClick={() => handleScheduleClick(schedule.id)}
                         >
-                            {!isDeleting &&
-                                !isCollapsed &&
+                            {!isCollapsed &&
                                 schedule.id === activeSchedule.id &&
                                 (activeSchedule.courses.length > 0 ? (
                                     <SortableList

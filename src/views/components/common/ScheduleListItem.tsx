@@ -1,4 +1,5 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
+import deleteSchedule from '@pages/background/lib/deleteSchedule';
 import duplicateSchedule from '@pages/background/lib/duplicateSchedule';
 import renameSchedule from '@pages/background/lib/renameSchedule';
 import { background } from '@shared/messages';
@@ -123,7 +124,8 @@ export default function ScheduleListItem({ schedule, onClick }: ScheduleListItem
         setIsEditing(false);
     };
 
-    const handleDelete = () => deleteScheduleWithPrompt(schedule);
+    const handleDelete = () =>
+        schedule.courses.length > 0 ? deleteScheduleWithPrompt(schedule) : deleteSchedule(schedule.id);
 
     return (
         // biome-ignore lint/a11y/noStaticElementInteractions: TODO:

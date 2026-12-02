@@ -6,7 +6,7 @@ import Text from '@views/components/common/Text/Text';
 import TrashIcon from '~icons/ph/trash';
 
 /**
- * Hook that deletes a schedule, asking for confirmation first when it has courses.
+ * Hook that deletes a schedule after asking for confirmation.
  *
  * @returns A function that deletes the given schedule.
  */
@@ -14,10 +14,6 @@ export default function useDeleteSchedule(): (schedule: UserSchedule) => void {
     const showDialog = usePrompt();
 
     return schedule => {
-        if (schedule.courses.length <= 0) {
-            deleteSchedule(schedule.id);
-            return;
-        }
         showDialog({
             title: 'Delete schedule?',
             description: (
