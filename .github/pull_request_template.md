@@ -12,7 +12,7 @@
 
 ## Screenshots or recording
 
-<!-- Required for UI changes. Show the before and after. -->
+<!-- Required for UI changes. Screen recordings are preferred, but screenshots are fine if suitable. Show the before and after. -->
 
 ## Checklist
 
