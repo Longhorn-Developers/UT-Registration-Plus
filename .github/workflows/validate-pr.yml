@@ -37,17 +37,12 @@ jobs:
 
           docs="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${DEFAULT_BRANCH}"
           body="<!-- utrp-pr-welcome -->"$'\n'"Thanks for contributing to UTRP! See our [contributing guide](${docs}/CONTRIBUTING.md) for setup, tests, and PR conventions."
-          case "$membership" in
-            204) ;;
-            404) body+=$'\n\n'"Please also read our [Code of Conduct](${docs}/CODE_OF_CONDUCT.md)." ;;
-            *)
-              echo '::warning::Unable to check Longhorn Developers membership. Verify ORG_MEMBERS_READ_TOKEN and its organization access.'
-              # Preserve a previous membership result when a rerun cannot check it.
-              if [[ -n "$existing" ]]; then
-                exit 0
-              fi
-              ;;
-          esac
+          if [[ "$membership" != 204 ]]; then
+            body+=$'\n\n'"Please also read our [Code of Conduct](${docs}/CODE_OF_CONDUCT.md)."
+          fi
+          if [[ "$membership" != 204 && "$membership" != 404 ]]; then
+            echo '::warning::Unable to check Longhorn Developers membership. Verify ORG_MEMBERS_READ_TOKEN and its organization access.'
+          fi
 
           if [[ -n "$existing" ]]; then
             gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing%%$'\n'*}" -f "body=${body}" --silent
