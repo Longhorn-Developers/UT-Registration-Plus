@@ -448,9 +448,15 @@ function createStore<T>(
         await updateSnapshotKey(actualKey, value, true);
 
         // Set the value, applying encryption if necessary
-        await chrome.storage[area].set({
-            [actualKey]: isEncrypted ? await security.encrypt(value) : value,
-        });
+        try {
+            await chrome.storage[area].set({
+                [actualKey]: isEncrypted ? await security.encrypt(value) : value,
+            });
+        } catch (error) {
+            locallyPendingKeys.delete(actualKey);
+            await loadSnapshot();
+            throw error;
+        }
     };
 
     store.remove = async (key: any) => {

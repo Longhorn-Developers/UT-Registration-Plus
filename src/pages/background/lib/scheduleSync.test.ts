@@ -192,6 +192,21 @@ beforeEach(() => {
 });
 
 describe('syncSchedules', () => {
+    it('requests a retry when Chrome cannot read sync storage', async () => {
+        const desktop = createDevice([schedule('a', 'Plan')]);
+        vi.spyOn(cloud, 'get').mockRejectedValueOnce(new Error('sync unavailable'));
+        expect(await desktop.sync()).toBe('failed');
+        expect(cloud.writes).toBe(0);
+        expect(await desktop.sync()).toBe('done');
+    });
+
+    it('propagates a cloud reset failure so the settings page can offer a retry', async () => {
+        const desktop = createDevice([schedule('a', 'Plan')]);
+        vi.spyOn(cloud, 'get').mockRejectedValueOnce(new Error('sync unavailable'));
+        await expect(desktop.clearSynced()).rejects.toThrow('sync unavailable');
+        expect(names(desktop)).toEqual(['Plan']);
+    });
+
     it("gives a computer that starts syncing the other's schedules, without its own empty starting schedule", async () => {
         const laptop = createDevice([schedule('a', 'Fall plan', [course(1), course(2)]), schedule('b', 'Backup')]);
         await laptop.sync();
@@ -688,6 +703,18 @@ describe('syncSchedules', () => {
     });
 
     describe('when sync was off and both computers changed things', () => {
+        it.each([true, false])('keeps a rename and a course reorder (rename uploaded first: %s)', async renameFirst => {
+            const laptop = createDevice([schedule('a', 'Plan', [course(1), course(2)])]);
+            await laptop.sync();
+            const desktop = createDevice([]);
+            await desktop.sync();
+            laptop.changeFirst(s => ({ ...s, name: 'Renamed' }));
+            desktop.changeFirst(s => ({ ...s, courses: s.courses.reverse() }));
+            const devices = renameFirst ? [laptop, desktop] : [desktop, laptop];
+            for (const device of [...devices, ...devices]) await device.sync();
+            for (const device of devices) expect(courseIds(device, 'Renamed')).toEqual([2, 1]);
+        });
+
         it('merges the courses each one added and removed in the same schedule', async () => {
             const laptop = createDevice([schedule('a', 'Plan', [course(1), course(2), course(3)])]);
             await laptop.sync();
@@ -1095,7 +1122,9 @@ describe('syncSchedules', () => {
         expect(await laptop.sync()).toBe('failed');
 
         // The other computer uploads it again in the meantime, since nothing says it was deleted
+        expect(cloud.data[`${SYNC_PREFIX}doc:s.b`]).toBeUndefined();
         await desktop.sync();
+        expect(cloud.data[`${SYNC_PREFIX}doc:s.b`]).toBeDefined();
         expect(names(desktop)).toEqual(['Plan', 'Old']);
 
         // The next run makes the deletion again instead of having forgotten it

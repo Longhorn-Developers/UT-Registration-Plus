@@ -1,3 +1,4 @@
+import { OptionsStore } from '@shared/storage/OptionsStore';
 import type { UserSchedule } from '@shared/types/UserSchedule';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -66,6 +67,18 @@ describe('AdvancedSettings', () => {
     it('names the Sync Schedules switch for screen readers', () => {
         render(true);
         expect(switchNames()).toContain('Sync Schedules');
+    });
+
+    it.each([true, false])('saves a click on the Sync Schedules switch when initially %s', async enabled => {
+        const save = vi.spyOn(OptionsStore, 'set').mockResolvedValue(undefined);
+        try {
+            render(enabled);
+            const switches = container.querySelectorAll<HTMLElement>('[role=switch]');
+            await act(async () => switches[switchNames().indexOf('Sync Schedules')]?.click());
+            expect(save).toHaveBeenCalledWith('enableScheduleSync', !enabled);
+        } finally {
+            save.mockRestore();
+        }
     });
 
     it.each([true, false])('says erasing can reach the other computers, with sync %s', syncOn => {

@@ -1,4 +1,5 @@
 import { OptionsStore } from '@shared/storage/OptionsStore';
+import { ScheduleSyncStore } from '@shared/storage/ScheduleSyncStore';
 import { UserScheduleStore } from '@shared/storage/UserScheduleStore';
 
 import createSchedule from './createSchedule';
@@ -53,6 +54,9 @@ export async function deleteAllSchedules(): Promise<void> {
         // Imported here, so the pages that delete schedules don't carry the sync itself
         const { clearSyncedSchedules } = await import('./scheduleSync');
         await clearSyncedSchedules();
+    } else {
+        // Rejoin from the cloud after a local reset. The old baseline would turn missing schedules into deletions.
+        await ScheduleSyncStore.set({ state: null, problem: null });
     }
     await deleteAllCustomBlocks();
     await UserScheduleStore.set('schedules', []);

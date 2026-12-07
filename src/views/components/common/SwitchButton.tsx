@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 
 type ToggleSwitchProps = {
+    controlled?: boolean;
     isChecked?: boolean;
     onChange?: (checked: boolean) => void;
 };
@@ -14,8 +15,10 @@ type ToggleSwitchProps = {
  * @param onChange - The callback function to be called when the switch button is toggled.
  * @returns The rendered SwitchButton component.
  */
-const SwitchButton = ({ isChecked = true, onChange }: ToggleSwitchProps): JSX.Element => {
-    const [enabled, setEnabled] = useState(isChecked);
+const SwitchButton = ({ isChecked = true, controlled = false, onChange }: ToggleSwitchProps): JSX.Element => {
+    const [localEnabled, setEnabled] = useState(isChecked);
+
+    const enabled = controlled ? isChecked : localEnabled;
 
     useEffect(() => {
         setEnabled(isChecked);

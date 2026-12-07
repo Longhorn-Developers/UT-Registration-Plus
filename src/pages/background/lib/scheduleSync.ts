@@ -120,11 +120,13 @@ const scheduleFingerprint = (schedule: SerializedSchedule) =>
 const blocksFingerprint = (blocks: CustomBlock[]) => hash(JSON.stringify(blocks));
 
 const NAME_ITEM = '#name';
+const courseOrderHash = (courses: SerializedCourse[]) => hash(JSON.stringify(courses.map(courseKey)));
 
 const scheduleContent = (schedule: SerializedSchedule): DocContent => ({
     fp: scheduleFingerprint(schedule),
     items: {
         [NAME_ITEM]: hash(schedule.name),
+        '#order': courseOrderHash(schedule.courses),
         ...Object.fromEntries(schedule.courses.map(c => [courseKey(c), hash(JSON.stringify(c.colors))])),
     },
 });
@@ -255,7 +257,13 @@ export async function syncSchedules(storage: SyncStorage): Promise<'done' | 'ret
     const savedState = await storage.syncState.get('state');
     const state = savedState?.v === SYNC_VERSION ? savedState : emptyState();
 
-    const remote = await sync.get(null);
+    let remote: Record<string, unknown>;
+    try {
+        remote = await sync.get(null);
+    } catch (error) {
+        console.error('Failed to read synced schedules', error);
+        return 'failed';
+    }
     const remoteOrder = (remote[SYNC_ORDER_KEY] as SyncOrder | undefined) ?? emptyOrder();
     if (remoteOrder.v > SYNC_VERSION) return 'done';
 
@@ -398,6 +406,13 @@ export async function syncSchedules(storage: SyncStorage): Promise<'done' | 'ret
                 const isLocalName =
                     base?.[NAME_ITEM] === hash(remoteSchedule.name) && base[NAME_ITEM] !== hash(localSchedule.name);
                 const courses = mergeLists(remoteSchedule.courses, localSchedule.courses, base, courseKey, courseHash);
+                // Keep a local reorder when the remote edit left the course order alone.
+                if (base?.['#order'] === courseOrderHash(remoteSchedule.courses)) {
+                    const positions = new Map(localSchedule.courses.map((course, index) => [courseKey(course), index]));
+                    courses.sort(
+                        (a, b) => (positions.get(courseKey(a)) ?? Infinity) - (positions.get(courseKey(b)) ?? Infinity)
+                    );
+                }
                 const merged: SerializedSchedule = {
                     ...remoteSchedule,
                     name: isLocalName ? localSchedule.name : remoteSchedule.name,
@@ -608,52 +623,47 @@ export async function clearSyncedSchedules(
     }
 ): Promise<void> {
     const { sync, now } = storage;
+    const [remote, savedState] = await Promise.all([sync.get(null), storage.syncState.get('state')]);
+    const order = remote[SYNC_ORDER_KEY] as SyncOrder | undefined;
+    // A newer version of the sync wrote these, so leave them alone
+    if (order !== undefined && order.v > SYNC_VERSION) return;
+    const known = savedState?.v === SYNC_VERSION ? savedState.docs : {};
+    const time = now();
+    const markers: Record<string, number> = {};
+    const removals: string[] = [];
+    const mark = (name: string, header: DocHeader) => {
+        // Later than the version being deleted, even with this computer's clock behind
+        markers[goneKey(name)] = Math.max(time, header.m + 1);
+        removals.push(docKey(name), ...partsFrom(name, remote, 0));
+    };
+    for (const key of Object.keys(remote)) {
+        const id = SCHEDULE_DOC_KEY.exec(key)?.[1];
+        if (id === undefined) continue;
+        const header = remote[key] as DocHeader;
+        // The sync erases the versions this computer has, since its schedules are about to go
+        if (known[scheduleDoc(id)]?.h !== header.h) mark(scheduleDoc(id), header);
+    }
+    const blocksHeader = remote[docKey(BLOCKS_DOC)] as DocHeader | undefined;
+    if (blocksHeader !== undefined && known[BLOCKS_DOC]?.h !== blocksHeader.h) mark(BLOCKS_DOC, blocksHeader);
+    if (removals.length === 0) return;
     try {
-        const [remote, savedState] = await Promise.all([sync.get(null), storage.syncState.get('state')]);
-        const order = remote[SYNC_ORDER_KEY] as SyncOrder | undefined;
-        // A newer version of the sync wrote these, so leave them alone
-        if (order !== undefined && order.v > SYNC_VERSION) return;
-        const known = savedState?.v === SYNC_VERSION ? savedState.docs : {};
-        const time = now();
-        const markers: Record<string, number> = {};
-        const removals: string[] = [];
-        const mark = (name: string, header: DocHeader) => {
-            // Later than the version being deleted, even with this computer's clock behind
-            markers[goneKey(name)] = Math.max(time, header.m + 1);
-            removals.push(docKey(name), ...partsFrom(name, remote, 0));
-        };
-        for (const key of Object.keys(remote)) {
-            const id = SCHEDULE_DOC_KEY.exec(key)?.[1];
-            if (id === undefined) continue;
-            const header = remote[key] as DocHeader;
-            // The sync erases the versions this computer has, since its schedules are about to go
-            if (known[scheduleDoc(id)]?.h !== header.h) mark(scheduleDoc(id), header);
-        }
-        const blocksHeader = remote[docKey(BLOCKS_DOC)] as DocHeader | undefined;
-        if (blocksHeader !== undefined && known[BLOCKS_DOC]?.h !== blocksHeader.h) mark(BLOCKS_DOC, blocksHeader);
-        if (removals.length === 0) return;
+        await sync.set(markers);
+    } catch (error) {
+        if (!isQuotaError(error)) throw error;
+        // No room for the markers, so the schedules they delete go first to make some
+        const removed = Object.fromEntries(removals.map(key => [key, remote[key]]));
+        await sync.remove(removals);
         try {
             await sync.set(markers);
-        } catch (error) {
-            if (!isQuotaError(error)) throw error;
-            // No room for the markers, so the schedules they delete go first to make some
-            const removed = Object.fromEntries(removals.map(key => [key, remote[key]]));
-            await sync.remove(removals);
-            try {
-                await sync.set(markers);
-            } catch (retryError) {
-                // Put them back rather than leave them with nothing to say they were deleted, which would have the
-                // other computers upload them again
-                await sync.set(removed);
-                throw retryError;
-            }
-            return;
+        } catch (retryError) {
+            // Put them back rather than leave them with nothing to say they were deleted, which would have the
+            // other computers upload them again
+            await sync.set(removed);
+            throw retryError;
         }
-        await sync.remove(removals);
-    } catch (error) {
-        // The sync still erases everything this computer downloaded, so don't hold the reset up for this
-        console.error('Failed to clear the schedules this computer never downloaded', error);
+        return;
     }
+    await sync.remove(removals);
 }
 
 /**

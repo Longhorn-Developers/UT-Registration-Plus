@@ -8,8 +8,8 @@ export type ScheduleSyncProblem = 'storage-full' | null;
 export interface ScheduleSyncDocEntry {
     /** A fingerprint of what a merge compares */
     fp: string;
-    /** A hash of each course or block by its key, and the hash of the schedule's name under `#name`, which a merge
-     * uses to tell which device renamed it */
+    /** Course keys map to hashes of their colors, and block IDs map to hashes of their blocks. Schedules also
+     * store hashes of their name and course order under `#name` and `#order` */
     items: Record<string, string>;
     h: string;
     m: number;

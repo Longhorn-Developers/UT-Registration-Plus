@@ -150,9 +150,18 @@ export default function Settings(): React.JSX.Element {
                 <Button
                     variant='filled'
                     color='ut-burntorange'
-                    onClick={() => {
-                        deleteAllSchedules();
-                        accept();
+                    onClick={async event => {
+                        const button = event.currentTarget;
+                        button.disabled = true;
+                        try {
+                            await deleteAllSchedules();
+                            accept();
+                        } catch (error) {
+                            console.error('Failed to erase schedules', error);
+                            alert('The reset did not finish. Please try Erase All again.');
+                        } finally {
+                            button.disabled = false;
+                        }
                     }}
                 >
                     I Understand

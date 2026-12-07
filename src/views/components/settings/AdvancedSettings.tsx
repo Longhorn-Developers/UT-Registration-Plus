@@ -218,9 +218,14 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                         )}
                     </div>
                     <SwitchButton
+                        controlled
                         isChecked={scheduleSync}
-                        onChange={() => {
-                            void OptionsStore.set('enableScheduleSync', !scheduleSync);
+                        onChange={async checked => {
+                            try {
+                                await OptionsStore.set('enableScheduleSync', checked);
+                            } catch {
+                                alert('Could not save Sync Schedules. Please try again.');
+                            }
                         }}
                     />
                 </Switch.Group>

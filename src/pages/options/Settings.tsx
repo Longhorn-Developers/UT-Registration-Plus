@@ -1,5 +1,6 @@
 import { DevStore } from '@shared/storage/DevStore';
 import { OptionsStore } from '@shared/storage/OptionsStore';
+import { ScheduleSyncStore } from '@shared/storage/ScheduleSyncStore';
 import { UserScheduleStore } from '@shared/storage/UserScheduleStore';
 import DialogProvider from '@views/components/common/DialogProvider/DialogProvider';
 import ExtensionRoot from '@views/components/common/ExtensionRoot/ExtensionRoot';
@@ -26,7 +27,7 @@ export default function SettingsPage() {
 }
 
 function SettingsBootstrap() {
-    suspendUntilStoresReady([UserScheduleStore, OptionsStore, DevStore]);
+    suspendUntilStoresReady([UserScheduleStore, OptionsStore, DevStore, ScheduleSyncStore]);
 
     return <Settings />;
 }
