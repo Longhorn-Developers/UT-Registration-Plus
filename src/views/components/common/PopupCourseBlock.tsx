@@ -73,7 +73,8 @@ export default function PopupCourseBlock({ className, course, colors }: PopupCou
     const fontColor = pickFontColor(colors.primaryColor);
     const formattedUniqueId = course.uniqueId.toString().padStart(5, '0');
 
-    const handleClick = async () => {
+    const handleClick = async (e: React.MouseEvent<HTMLButtonElement>) => {
+        if (e.detail > 1) return;
         await background.switchToCalendarTab({ uniqueId: course.uniqueId });
         window.close();
     };

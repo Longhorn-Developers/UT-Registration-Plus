@@ -5,6 +5,7 @@ import { OptionsStore } from '@shared/storage/OptionsStore';
 import { UserScheduleStore } from '@shared/storage/UserScheduleStore';
 import Divider from '@views/components/common/Divider';
 import Text from '@views/components/common/Text/Text';
+import useDeleteSchedule from '@views/hooks/useDeleteSchedule';
 import { useEnforceScheduleLimit } from '@views/hooks/useEnforceScheduleLimit';
 import useReportIssueDialog from '@views/hooks/useReportIssueDialog';
 import useSchedules, { getActiveSchedule, replaceSchedule, switchSchedule } from '@views/hooks/useSchedules';
@@ -15,13 +16,13 @@ import CalendarDotsFillIcon from '~icons/ph/calendar-dots-fill';
 import FlagIcon from '~icons/ph/flag';
 import GearSixIcon from '~icons/ph/gear-six';
 import PlusIcon from '~icons/ph/plus';
+import TrashIcon from '~icons/ph/trash';
 
 import { Button } from './common/Button';
 import CourseStatus from './common/CourseStatus';
 import { SmallLogo } from './common/LogoIcon';
 import PopupCourseBlock from './common/PopupCourseBlock';
-import ScheduleDropdown from './common/ScheduleDropdown';
-import ScheduleListItem from './common/ScheduleListItem';
+import PopupScheduleCard from './common/PopupScheduleCard';
 import { SortableList } from './common/SortableList';
 
 /**
@@ -36,7 +37,14 @@ export default function PopupMain(): JSX.Element {
 
     // const [isRefreshing, setIsRefreshing] = useState(false);
     const [funny, setFunny] = useState<string>('');
+    const [isCollapsed, setIsCollapsed] = useState(false);
     const showReportIssueDialog = useReportIssueDialog();
+    const deleteScheduleWithPrompt = useDeleteSchedule();
+
+    const handleScheduleClick = (scheduleId: string) => {
+        setIsCollapsed(collapsed => scheduleId === activeSchedule.id && !collapsed);
+        switchSchedule(scheduleId);
+    };
 
     const enforceScheduleLimit = useEnforceScheduleLimit();
     const handleAddSchedule = () => {
@@ -111,65 +119,80 @@ export default function PopupMain(): JSX.Element {
                 </div>
             </div>
             <Divider className='bg-divider/50' orientation='horizontal' size='100%' />
-            <div className='px-5 pb-2.5 pt-3.75'>
-                <ScheduleDropdown>
-                    <SortableList
-                        draggables={schedules}
-                        onChange={reordered => {
-                            const activeSchedule = getActiveSchedule();
-                            const activeIndex = reordered.findIndex(s => s.id === activeSchedule.id);
-
-                            UserScheduleStore.set({ schedules: reordered, activeIndex });
-                        }}
-                        renderItem={schedule => (
-                            <ScheduleListItem schedule={schedule} onClick={() => switchSchedule(schedule.id)} />
-                        )}
-                    />
-                    <div className='bottom-0 right-0 mt-2.5 w-full flex justify-end'>
-                        <Button
-                            variant='filled'
-                            size='mini'
-                            color='ut-burntorange'
-                            onClick={handleAddSchedule}
-                            icon={PlusIcon}
-                        />
-                    </div>
-                </ScheduleDropdown>
-            </div>
-            {activeSchedule?.courses?.length === 0 && (
-                <div className='max-w-64 flex flex-col items-center self-center gap-1.25 px-2 py-2 pt-24 chromatic-ignore'>
-                    <Text variant='p' className='text-center text-ut-gray !font-normal'>
-                        {funny}
-                    </Text>
-                    <Text variant='small' className='text-center text-content'>
-                        (No courses added)
-                    </Text>
-                </div>
-            )}
             <div
                 style={{ scrollbarGutter: 'stable' }}
                 className={clsx(
-                    'flex-1 self-stretch overflow-y-scroll pl-spacing-6',
+                    'flex flex-1 flex-col gap-spacing-4 overflow-y-scroll py-spacing-5 pl-spacing-6',
                     // Chrome's 14px scrollbar (ExtensionRoot.module.scss) plus 6px matches the left padding.
                     // Firefox ignores that scrollbar style and macOS overlay scrollbars take no space, so it gets the full padding.
                     __BROWSER__ === 'firefox' ? 'pr-spacing-6' : 'pr-[6px]'
                 )}
             >
-                {activeSchedule?.courses?.length > 0 && (
-                    <SortableList
-                        draggables={activeSchedule.courses.map(course => ({
-                            id: course.uniqueId,
-                            course,
-                        }))}
-                        onChange={reordered => {
-                            activeSchedule.courses = reordered.map(({ course }) => course);
-                            replaceSchedule(getActiveSchedule(), activeSchedule);
-                        }}
-                        renderItem={({ id, course }) => (
-                            <PopupCourseBlock key={id} course={course} colors={course.colors} />
-                        )}
-                    />
-                )}
+                <div className='flex items-center justify-between'>
+                    <Text variant='h3' className='text-content'>
+                        MY SCHEDULES ({schedules.length})
+                    </Text>
+                    <div className='flex gap-spacing-2'>
+                        <Button
+                            variant='minimal'
+                            color='theme-black'
+                            title='Delete schedule'
+                            onClick={() => deleteScheduleWithPrompt(activeSchedule)}
+                            icon={TrashIcon}
+                        />
+                        <Button
+                            variant='minimal'
+                            color='theme-black'
+                            title='Add schedule'
+                            onClick={handleAddSchedule}
+                            icon={PlusIcon}
+                        />
+                    </div>
+                </div>
+                <SortableList
+                    className='gap-spacing-4'
+                    draggables={schedules}
+                    onChange={reordered => {
+                        const activeSchedule = getActiveSchedule();
+                        const activeIndex = reordered.findIndex(s => s.id === activeSchedule.id);
+
+                        UserScheduleStore.set({ schedules: reordered, activeIndex });
+                    }}
+                    renderItem={schedule => (
+                        <PopupScheduleCard
+                            schedule={schedule}
+                            isActive={schedule.id === activeSchedule.id}
+                            isOpen={!isCollapsed && schedule.id === activeSchedule.id}
+                            onClick={() => handleScheduleClick(schedule.id)}
+                        >
+                            {schedule.courses.length > 0 ? (
+                                <SortableList
+                                    className='gap-spacing-4'
+                                    draggables={schedule.courses.map(course => ({
+                                        id: course.uniqueId,
+                                        course,
+                                    }))}
+                                    onChange={reordered => {
+                                        schedule.courses = reordered.map(({ course }) => course);
+                                        replaceSchedule(schedule, schedule);
+                                    }}
+                                    renderItem={({ id, course }) => (
+                                        <PopupCourseBlock key={id} course={course} colors={course.colors} />
+                                    )}
+                                />
+                            ) : (
+                                <div className='max-w-64 flex flex-col items-center self-center gap-1.25 px-2 py-2 chromatic-ignore'>
+                                    <Text variant='p' className='text-center text-ut-gray !font-normal'>
+                                        {funny}
+                                    </Text>
+                                    <Text variant='small' className='text-center text-content'>
+                                        (No courses added)
+                                    </Text>
+                                </div>
+                            )}
+                        </PopupScheduleCard>
+                    )}
+                />
             </div>
             <div className='w-full flex flex-col items-center gap-1.25 px-spacing-6 py-spacing-5'>
                 <div className='flex gap-spacing-6'>
