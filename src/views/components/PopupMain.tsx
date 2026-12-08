@@ -162,35 +162,34 @@ export default function PopupMain(): JSX.Element {
                         <PopupScheduleCard
                             schedule={schedule}
                             isActive={schedule.id === activeSchedule.id}
+                            isOpen={!isCollapsed && schedule.id === activeSchedule.id}
                             onClick={() => handleScheduleClick(schedule.id)}
                         >
-                            {!isCollapsed &&
-                                schedule.id === activeSchedule.id &&
-                                (activeSchedule.courses.length > 0 ? (
-                                    <SortableList
-                                        className='gap-spacing-4'
-                                        draggables={activeSchedule.courses.map(course => ({
-                                            id: course.uniqueId,
-                                            course,
-                                        }))}
-                                        onChange={reordered => {
-                                            activeSchedule.courses = reordered.map(({ course }) => course);
-                                            replaceSchedule(getActiveSchedule(), activeSchedule);
-                                        }}
-                                        renderItem={({ id, course }) => (
-                                            <PopupCourseBlock key={id} course={course} colors={course.colors} />
-                                        )}
-                                    />
-                                ) : (
-                                    <div className='max-w-64 flex flex-col items-center self-center gap-1.25 px-2 py-2 chromatic-ignore'>
-                                        <Text variant='p' className='text-center text-ut-gray !font-normal'>
-                                            {funny}
-                                        </Text>
-                                        <Text variant='small' className='text-center text-content'>
-                                            (No courses added)
-                                        </Text>
-                                    </div>
-                                ))}
+                            {schedule.courses.length > 0 ? (
+                                <SortableList
+                                    className='gap-spacing-4'
+                                    draggables={schedule.courses.map(course => ({
+                                        id: course.uniqueId,
+                                        course,
+                                    }))}
+                                    onChange={reordered => {
+                                        schedule.courses = reordered.map(({ course }) => course);
+                                        replaceSchedule(schedule, schedule);
+                                    }}
+                                    renderItem={({ id, course }) => (
+                                        <PopupCourseBlock key={id} course={course} colors={course.colors} />
+                                    )}
+                                />
+                            ) : (
+                                <div className='max-w-64 flex flex-col items-center self-center gap-1.25 px-2 py-2 chromatic-ignore'>
+                                    <Text variant='p' className='text-center text-ut-gray !font-normal'>
+                                        {funny}
+                                    </Text>
+                                    <Text variant='small' className='text-center text-content'>
+                                        (No courses added)
+                                    </Text>
+                                </div>
+                            )}
                         </PopupScheduleCard>
                     )}
                 />
