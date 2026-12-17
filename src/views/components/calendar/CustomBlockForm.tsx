@@ -116,7 +116,8 @@ function BlockTimeInput({
                 onBlur={() => {
                     const time = parse(value);
                     if (time === null) return;
-                    onChange(formatBlockTime(time));
+                    const formatted = formatBlockTime(time);
+                    if (formatted !== value) onChange(formatted);
                     onCommit?.(time);
                 }}
             />
@@ -170,7 +171,10 @@ export default function CustomBlockForm({ block, initialDraft, onSave, onClose, 
         }
         return errors;
     };
-    const validationErrors = getValidationErrors(startMinutes, endMinutes);
+    // Validate the times as leaving the fields would commit them, so errors match what submitting does
+    const resolvedStart = resolveBlockTime(startTime, gridStart, gridEnd);
+    const resolvedEnd = resolveBlockTime(endTime, gridStart, gridEnd, resolvedStart ?? undefined);
+    const validationErrors = getValidationErrors(resolvedStart, resolvedEnd);
     const showValidation = submitted && validationErrors.length > 0;
     const daysText = Object.entries(DAY_MAP)
         .filter(([, day]) => draft.days.includes(day))
@@ -204,8 +208,8 @@ export default function CustomBlockForm({ block, initialDraft, onSave, onClose, 
         let start = startMinutes;
         let end = endMinutes;
         if (!draft.allDay) {
-            start = resolveBlockTime(startTime, gridStart, gridEnd);
-            end = resolveBlockTime(endTime, gridStart, gridEnd, start ?? undefined);
+            start = resolvedStart;
+            end = resolvedEnd;
             if (startPending.current && start !== null && end !== null) end = adjustEndTime(start, end, gridEnd);
             startPending.current = false;
             if (start !== null) changeTime('startTime', formatBlockTime(start));
@@ -332,8 +336,10 @@ export default function CustomBlockForm({ block, initialDraft, onSave, onClose, 
                                             }}
                                             parse={value => resolveBlockTime(value, gridStart, gridEnd)}
                                             onCommit={minutes => {
+                                                // Only a start that was edited moves the end, not focus passing through
+                                                const edited = startPending.current;
                                                 startPending.current = false;
-                                                if (endMinutes === null) return;
+                                                if (!edited || endMinutes === null) return;
                                                 const end = adjustEndTime(minutes, endMinutes, gridEnd);
                                                 if (end !== endMinutes) changeTime('endTime', formatBlockTime(end));
                                             }}
