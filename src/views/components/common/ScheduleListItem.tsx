@@ -5,6 +5,7 @@ import renameSchedule from '@pages/background/lib/renameSchedule';
 import { background } from '@shared/messages';
 import type { UserSchedule } from '@shared/types/UserSchedule';
 import Text from '@views/components/common/Text/Text';
+import useDeleteSchedule from '@views/hooks/useDeleteSchedule';
 import { useEnforceScheduleLimit } from '@views/hooks/useEnforceScheduleLimit';
 import { useIsActiveSchedule } from '@views/hooks/useSchedules';
 import { LONGHORN_DEVELOPERS_ADMINS, LONGHORN_DEVELOPERS_HARDCODED } from '@views/lib/getGitHubStats';
@@ -47,6 +48,7 @@ export default function ScheduleListItem({ schedule, onClick }: ScheduleListItem
     const { theme } = useTheme();
 
     const showDialog = usePrompt();
+    const deleteScheduleWithPrompt = useDeleteSchedule();
     const enforceScheduleLimit = useEnforceScheduleLimit();
     const handleDuplicateSchedule = (scheduleId: string) => {
         if (enforceScheduleLimit()) {
@@ -122,42 +124,8 @@ export default function ScheduleListItem({ schedule, onClick }: ScheduleListItem
         setIsEditing(false);
     };
 
-    const handleDelete = () => {
-        if (schedule.courses.length <= 0) {
-            deleteSchedule(schedule.id);
-            return;
-        }
-        showDialog({
-            title: 'Delete schedule?',
-            description: (
-                <>
-                    <Text>Deleting </Text>
-                    <Text className='text-ut-burntorange'>{schedule.name}</Text>
-                    <Text> is permanent and will remove all added courses from </Text>
-                    <Text className='text-ut-burntorange'>{schedule.name}</Text>
-                    <Text>.</Text>
-                </>
-            ),
-            buttons: close => (
-                <>
-                    <Button variant='minimal' color='ut-black' onClick={close}>
-                        Cancel
-                    </Button>
-                    <Button
-                        variant='filled'
-                        color='theme-red'
-                        icon={TrashIcon}
-                        onClick={() => {
-                            close();
-                            deleteSchedule(schedule.id);
-                        }}
-                    >
-                        Delete permanently
-                    </Button>
-                </>
-            ),
-        });
-    };
+    const handleDelete = () =>
+        schedule.courses.length > 0 ? deleteScheduleWithPrompt(schedule) : deleteSchedule(schedule.id);
 
     return (
         // biome-ignore lint/a11y/noStaticElementInteractions: TODO:
