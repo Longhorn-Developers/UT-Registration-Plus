@@ -46,16 +46,7 @@ We recommend using the following VSCode extensions to improve your development e
 
 ## Contributing
 
-Contributions are welcome and encouraged! To get started:
-
-1. **Fork** the repository.
-2. **Create a new branch**: `git checkout -b feature/your-feature`.
-3. **Make changes** and ensure your code passes linting and formatting checks: `pnpm run lint` and `pnpm run format`.
-4. **Commit your changes** following the [Conventional Commits](#conventional-commits--branch-naming-convention) specification.
-5. **Push** your branch: `git push origin feature/your-feature`.
-6. **Open a Pull Request**.
-
-For significant changes, it’s recommended to open an issue first to discuss the proposed updates.
+Please refer to [CONTRIBUTING.md](CONTRIBUTING.md) for a detailed guide!
 
 ## Development
 
