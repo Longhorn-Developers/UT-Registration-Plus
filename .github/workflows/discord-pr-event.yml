@@ -1,0 +1,27 @@
+name: Discord PR Event
+
+on:
+  pull_request:
+    types: [opened, reopened, closed, labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  capture:
+    if: >-
+      github.repository == 'Longhorn-Developers/UT-Registration-Plus' &&
+      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      # No checkout, API token or secrets. The receiver independently verifies these hints.
+      - name: Record PR event
+        run: |
+          jq -e '{number, action, label: .label.name}' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/event.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: discord-pr-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/event.json
+          retention-days: 1
+          if-no-files-found: error
