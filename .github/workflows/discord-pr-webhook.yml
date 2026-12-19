@@ -161,7 +161,9 @@ jobs:
               exit 1
             fi
 
-            COMMENT_BODY="<!-- discord-pr-sync:${THREAD_ID}:${MESSAGE_ID} -->"$'\n'"This PR has a thread in the Longhorn Developers Discord. Status changes here are posted there automatically."
+            THREAD_URL="https://discord.com/channels/743636346727301172/${THREAD_ID}"
+            COMMENT_BODY="<!-- discord-pr-sync:${THREAD_ID}:${MESSAGE_ID} -->"$'\n'
+            COMMENT_BODY+="This PR has a [thread](${THREAD_URL}) in the [Longhorn Developers Discord](https://discord.gg/7pQDBGdmb7). Status changes are posted there automatically."
             gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" -f body="$COMMENT_BODY" >/dev/null
             exit 0
           fi

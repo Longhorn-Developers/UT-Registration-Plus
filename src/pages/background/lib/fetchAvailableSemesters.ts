@@ -18,6 +18,9 @@ async function refreshAvailableSemesters(): Promise<Semester[]> {
                 method: 'GET',
                 response: 'text',
             });
+            if (!htmlText) {
+                throw new Error('fetchFromUrl returned null');
+            }
 
             const doc = new DOMParser().parseFromString(htmlText, 'text/html');
             const links = doc.querySelectorAll('a[href*="/schedules/"]');
