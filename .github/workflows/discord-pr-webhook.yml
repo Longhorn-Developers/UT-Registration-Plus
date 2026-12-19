@@ -30,7 +30,7 @@ permissions: {}
 jobs:
   verify:
     if: >-
-      github.repository == 'Longhorn-Developers/UT-Registration-Plus' &&
+      github.repository == 'jonathanphung/UT-Registration-Plus' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       github.actor != 'dependabot[bot]' &&
       (github.event_name == 'workflow_dispatch' ||
@@ -178,7 +178,6 @@ jobs:
               | {
                   thread_name: ((if ($title | length) > $max then ($title | .[:($max - 1)]) + "…" else $title end) + $suffix),
                   content: $content,
-                  applied_tags: [$tag_repo, $tag_open],
                   allowed_mentions: {parse: []}
                 }')
 
@@ -190,7 +189,7 @@ jobs:
               exit 1
             fi
 
-            THREAD_URL="https://discord.com/channels/743636346727301172/${THREAD_ID}"
+            THREAD_URL="https://discord.com/channels/1583760121652056275/${THREAD_ID}"
             COMMENT_BODY="<!-- discord-pr-sync:${THREAD_ID}:${MESSAGE_ID} -->"$'\n'
             COMMENT_BODY+="This PR has a [thread](${THREAD_URL}) in the [Longhorn Developers Discord](https://discord.gg/7pQDBGdmb7). Status changes are posted there automatically."
             gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" -f body="$COMMENT_BODY" >/dev/null

@@ -9,7 +9,7 @@ permissions: {}
 jobs:
   capture:
     if: >-
-      github.repository == 'Longhorn-Developers/UT-Registration-Plus' &&
+      github.repository == 'jonathanphung/UT-Registration-Plus' &&
       github.actor != 'dependabot[bot]' &&
       github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
