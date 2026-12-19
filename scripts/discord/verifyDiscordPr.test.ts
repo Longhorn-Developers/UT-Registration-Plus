@@ -196,7 +196,7 @@ test('skips a close without emitting write-job outputs when the source repositor
 
 test('reports a missing Actions environment without a stack trace', () => {
     const script = fileURLToPath(new URL('./verifyDiscordPr.ts', import.meta.url));
-    const result = spawnSync(process.execPath, [script], { env: {}, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [script], { env: { NODE_ENV: 'test' }, encoding: 'utf8' });
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
     assert.equal(result.stderr.trim(), 'Missing GitHub Actions environment');
