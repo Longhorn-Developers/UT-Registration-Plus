@@ -1,18 +1,14 @@
 name: Sync PR to Discord Forum (Webhook)
 # Opens a Discord forum thread for each new PR and keeps its status (open, merged, closed, blocked,
-# stale) up to date. The thread and message IDs live in a github-actions[bot] comment on the PR, so
-# PR authors can't edit or forge them. This runs with a write token and the webhook secret, so never
-# check out or run PR code here, and pass PR-controlled values through env instead of writing them
-# into a script. GitHub only reads this file from the default branch, so edits take effect once
-# merged to main. Use the manual trigger to backfill PRs opened before this existed.
+# stale) up to date. The thread and message IDs live in a github-actions[bot] comment on the PR.
+# This workflow runs after Discord PR Event completes and verifies the event against GitHub's API
+# before granting write access and using the webhook secret. Never check out or run contributor
+# code here. Automatic synchronization uses the workflow from the default branch.
+# Use the manual trigger to backfill existing PRs.
 on:
-  pull_request_target:
-    types:
-      - opened
-      - reopened
-      - closed
-      - labeled
-      - unlabeled
+  workflow_run:
+    workflows: [Discord PR Event]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -34,25 +30,65 @@ on:
         description: "Label name (if simulating labeled/unlabeled)"
         required: false
         type: string
-permissions:
-  pull-requests: write
-env:
-  TAG_REPO: "1299960400053276712"
-  TAG_OPEN: "1340255735321464914"
+permissions: {}
 jobs:
-  discord-pr-sync:
-    if: github.repository == 'Longhorn-Developers/UT-Registration-Plus' && github.actor != 'dependabot[bot]'
+  verify:
+    if: |-
+      github.repository == 'Longhorn-Developers/UT-Registration-Plus' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.path == '.github/workflows/discord-pr-event.yml'))
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.event.outputs.number }}
+      action: ${{ steps.event.outputs.action }}
+      label: ${{ steps.event.outputs.label }}
+    steps:
+      # github.sha is the trusted default-branch revision, never the triggering PR head.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/discord
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - id: event
+        name: Verify PR and event against GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/discord/verifyDiscordPr.ts
+  discord-pr-sync:
+    needs: verify
+    if: needs.verify.outputs.number != ''
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    # Serialize marker lookup and creation across automatic and manual runs.
+    concurrency:
+      group: discord-pr-${{ needs.verify.outputs.number }}
+      queue: max
+    env:
+      TAG_REPO: "1299960400053276712"
+      TAG_OPEN: "1340255735321464914"
     steps:
       - name: Sync Discord forum post
         env:
           WEBHOOK_URL: ${{ secrets.DISCORD_PR_CHANNEL_WEBHOOK_URL }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
-          ACTION: ${{ github.event.action || inputs.action }}
-          LABEL_NAME: ${{ github.event.label.name || inputs.label_name }}
-          ACTOR: ${{ github.actor }}
+          PR_NUMBER: ${{ needs.verify.outputs.number }}
+          ACTION: ${{ needs.verify.outputs.action }}
+          LABEL_NAME: ${{ needs.verify.outputs.label }}
+          ACTOR: ${{ github.event.workflow_run.actor.login || github.actor }}
         run: |
           set -euo pipefail
 
@@ -61,7 +97,7 @@ jobs:
             exit 0
           fi
           if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
-            echo "::error::Invalid PR number: $PR_NUMBER"
+            echo "::error::Invalid PR number"
             exit 1
           fi
 
@@ -102,7 +138,6 @@ jobs:
             pr_json=$(gh api "repos/${GH_REPO}/pulls/${PR_NUMBER}")
             PR_TITLE=$(jq -r '.title' <<<"$pr_json")
             PR_URL=$(jq -r '.html_url' <<<"$pr_json")
-            PR_CREATED=$(jq -r '.created_at' <<<"$pr_json")
             PR_MERGED=$(jq -r '.merged' <<<"$pr_json")
             GH_USER=$(jq -r '.user.login' <<<"$pr_json")
             state=$(jq -r '.state' <<<"$pr_json")
@@ -131,13 +166,14 @@ jobs:
             AUTHOR_LINE="Author: $FULL_NAME ($GH_USER)"
           fi
 
-          if [ "$ACTION" == "opened" ]; then
-            POST_CONTENT="$AUTHOR_LINE"$'\n'"$STATUS_LINE"$'\n'"$PR_URL"
-            if find_marker; then
-              echo "::notice::PR #$PR_NUMBER already has Discord thread $THREAD_ID, skipping"
+          POST_CONTENT="$AUTHOR_LINE"$'\n'"$STATUS_LINE"$'\n'"$PR_URL"
+          # Never wait for another run under the per-PR lock. If a label
+          # arrives first, opened will create the thread using current state.
+          if ! find_marker; then
+            if [ "$ACTION" != "opened" ]; then
+              echo "::notice::No thread for PR #$PR_NUMBER. Backfill with opened if needed."
               exit 0
             fi
-
             # Discord rejects thread names over 100 characters, so shorten the title to fit.
             PAYLOAD=$(jq -n \
               --arg title "$PR_TITLE" \
@@ -156,7 +192,7 @@ jobs:
             RESPONSE=$(discord POST "${WEBHOOK_URL}?wait=true" "$PAYLOAD")
             THREAD_ID=$(jq -r '.channel_id // empty' <<<"$RESPONSE")
             MESSAGE_ID=$(jq -r '.id // empty' <<<"$RESPONSE")
-            if [ -z "$THREAD_ID" ] || [ -z "$MESSAGE_ID" ]; then
+            if ! [[ "$THREAD_ID" =~ ^[0-9]+$ && "$MESSAGE_ID" =~ ^[0-9]+$ ]]; then
               echo "::error::Discord response had no thread or message ID"
               exit 1
             fi
@@ -168,33 +204,11 @@ jobs:
             exit 0
           fi
 
-          # Events fired right after a PR opens (like labels) can run before the thread exists, so
-          # wait for it on new PRs. Older PRs without a marker were never synced, so skip them.
-          if ! find_marker; then
-            AGE=$(($(date +%s) - $(date -d "$PR_CREATED" +%s)))
-            if [ "$AGE" -gt 600 ]; then
-              echo "::notice::PR #$PR_NUMBER has no Discord thread, skipping"
-              exit 0
-            fi
-            for _ in $(seq 12); do
-              sleep 10
-              if find_marker; then
-                break
-              fi
-            done
-            if [ -z "$THREAD_ID" ]; then
-              echo "::notice::No Discord thread appeared for PR #$PR_NUMBER, skipping"
-              exit 0
-            fi
-            load_pr
-          fi
-
-          POST_CONTENT="$AUTHOR_LINE"$'\n'"$STATUS_LINE"$'\n'"$PR_URL"
+          # Refresh existing threads on backfill as well, without a second post.
           EDIT_PAYLOAD=$(jq -n --arg content "$POST_CONTENT" '{content: $content, allowed_mentions: {parse: []}}')
           discord PATCH "${WEBHOOK_URL}/messages/${MESSAGE_ID}?thread_id=${THREAD_ID}" "$EDIT_PAYLOAD" >/dev/null
 
           REPLY_TEXT=""
-          LABEL_LOWER=$(tr '[:upper:]' '[:lower:]' <<<"$LABEL_NAME")
           case "$ACTION" in
             closed)
               if [ "$PR_MERGED" == "true" ]; then
@@ -207,16 +221,16 @@ jobs:
               REPLY_TEXT="Reopened by \`$ACTOR\`"
               ;;
             labeled)
-              if [ "$LABEL_LOWER" == "blocked" ]; then
+              if [ "$LABEL_NAME" == "blocked" ]; then
                 REPLY_TEXT="Marked as blocked by \`$ACTOR\`"
-              elif [ "$LABEL_LOWER" == "stale" ]; then
+              elif [ "$LABEL_NAME" == "stale" ]; then
                 REPLY_TEXT="Marked as stale"
               fi
               ;;
             unlabeled)
-              if [ "$LABEL_LOWER" == "blocked" ]; then
+              if [ "$LABEL_NAME" == "blocked" ]; then
                 REPLY_TEXT="Unmarked as blocked by \`$ACTOR\`"
-              elif [ "$LABEL_LOWER" == "stale" ]; then
+              elif [ "$LABEL_NAME" == "stale" ]; then
                 REPLY_TEXT="Unmarked as stale"
               fi
               ;;
