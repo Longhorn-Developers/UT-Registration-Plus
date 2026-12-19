@@ -23,7 +23,7 @@ type Run = {
     id: number;
     run_attempt: number;
     repository: Repository;
-    head_repository: Repository;
+    head_repository: Repository | null;
     head_branch: string;
     head_sha: string;
     pull_requests: Association[];
@@ -109,25 +109,44 @@ function download(run: Run, request: Request): Hint | undefined {
     return readArtifact(request(`actions/artifacts/${artifact.id}/zip`, false, maxArchiveBytes));
 }
 
-function verifySource(run: Run, pr: PullRequest, request: Request) {
+function verifySource(run: Run, pr: PullRequest, request: Request): boolean {
     const { head } = pr;
-    check(head.repo && head.repo.id === run.head_repository.id, 'Wrong head repository');
-    check(head.ref === run.head_branch && head.sha === run.head_sha, 'Unrelated or outdated PR head');
+    const sourceRepo = run.head_repository;
+    if (head.repo === null || sourceRepo === null) {
+        console.log('::notice::PR source repository is unavailable. Skipping Discord sync.');
+        return false;
+    }
+    check(head.repo.id === sourceRepo.id, 'Wrong head repository');
+    check(head.ref === run.head_branch, 'Wrong head branch');
+
+    const moved = head.sha !== run.head_sha;
     if (run.pull_requests.length) {
         const linked = run.pull_requests.some(
             item => item.id === pr.id && item.number === pr.number && item.base.ref === pr.base.ref
         );
         check(linked, 'PR not associated with run');
-        return;
+    } else {
+        // Fork runs may omit pull_requests. After a push, the old SHA cannot
+        // distinguish PRs sharing a branch, so require a unique branch match.
+        const source = encodeURIComponent(`${head.repo.owner.login}:${head.ref}`);
+        const candidates = list<PullRequest>(request, `pulls?state=all&head=${source}&per_page=100`);
+        const matches = candidates.filter(
+            p => p.head.repo?.id === sourceRepo.id && p.head.ref === head.ref && (moved || p.head.sha === head.sha)
+        );
+        check(matches.length === 1 && matches[0]?.id === pr.id, 'Missing or ambiguous fork association');
     }
 
-    // Fork runs can omit pull_requests. Include closed PRs and reject ambiguous matches.
-    const source = encodeURIComponent(`${head.repo.owner.login}:${head.ref}`);
-    const candidates = list<PullRequest>(request, `pulls?state=all&head=${source}&per_page=100`);
-    const matches = candidates.filter(
-        p => p.head.repo?.id === run.head_repository.id && p.head.ref === head.ref && p.head.sha === head.sha
-    );
-    check(matches.length === 1 && matches[0]?.id === pr.id, 'Missing or ambiguous fork association');
+    if (!moved) return true;
+
+    // A push can land while verification is queued. Only accept the original
+    // commit if GitHub still lists it on this PR. Never trust branch identity alone.
+    const commits = list<{ sha: string }>(request, `pulls/${pr.number}/commits?per_page=100`);
+    if (commits.some(commit => commit.sha === run.head_sha)) return true;
+
+    // Without a GitHub link, a missing commit could indicate a spoofed PR number.
+    check(run.pull_requests.length > 0, 'Run commit not associated with fork PR');
+    console.log('::notice::Cannot verify the previous commit on this PR. Use manual backfill to sync it.');
+    return false;
 }
 
 function verifyActivity(run: Run, pr: PullRequest, hint: Hint, request: Request) {
@@ -167,7 +186,7 @@ export function verifyEvent(trigger: string, event: Event, request: Request = gi
     check(pr.number === hint.number && pr.base.repo.id === repository.id, 'Wrong PR');
     if (pr.user.login === 'dependabot[bot]') return;
     if (run) {
-        verifySource(run, pr, request);
+        if (!verifySource(run, pr, request)) return;
         verifyActivity(run, pr, hint, request);
     }
 
@@ -179,8 +198,8 @@ export function verifyEvent(trigger: string, event: Event, request: Request = gi
 
 if (import.meta.main) {
     const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_OUTPUT } = process.env;
-    check(GITHUB_EVENT_NAME && GITHUB_EVENT_PATH && GITHUB_OUTPUT, 'Missing GitHub Actions environment');
     try {
+        check(GITHUB_EVENT_NAME && GITHUB_EVENT_PATH && GITHUB_OUTPUT, 'Missing GitHub Actions environment');
         const output = verifyEvent(GITHUB_EVENT_NAME, JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8')));
         if (output) appendFileSync(GITHUB_OUTPUT, output);
     } catch (error) {

@@ -1,9 +1,10 @@
 // @vitest-environment node
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 import { readArtifact, verifyEvent } from './verifyDiscordPr';
 
@@ -89,12 +90,11 @@ test('binds downloads to the triggering run and attempt and rejects expired arti
     assert.throws(() => verifyEvent('workflow_run', event, expired), /Invalid artifact/);
 });
 
-test('rejects unrelated repositories, branches, commits and PRs', () => {
+test('rejects unrelated repositories, branches and PRs', () => {
     const request = mockApi();
     for (const change of [
         { repository: { id: 99 } },
         { head_branch: 'other' },
-        { head_sha: 'old' },
         { head_repository: { id: 7 } },
         { pull_requests: [{ ...pr, id: 8 }] },
         { pull_requests: [{ ...pr, base: { ref: 'other' } }] },
@@ -153,4 +153,51 @@ test('validates manual input, filters output and skips Dependabot on both paths'
     assert.equal(verifyEvent('workflow_dispatch', dispatch, mockApi()), expected);
     const invalid = { repository, inputs: { ...inputs, pr_number: '12; echo bad' } };
     assert.throws(() => verifyEvent('workflow_dispatch', invalid, request), /Invalid PR number/);
+});
+
+test('preserves a delayed open only when the original commit still belongs to the linked PR', () => {
+    const moved = { ...pr, head: { ...pr.head, sha: 'new' } };
+    const request = (commits: { sha: string }[]) =>
+        mockApi(opened, { 'pulls/12': moved, 'pulls/12/commits?per_page=100': commits });
+    const history = request([{ sha: run.head_sha }, { sha: 'new' }]);
+    assert.equal(verifyEvent('workflow_run', event, history), expected);
+    assert.equal(verifyEvent('workflow_run', event, request([{ sha: 'new' }])), undefined);
+
+    const wrongActor = { ...run, actor: { id: 9 } };
+    assert.throws(() => verifyEvent('workflow_run', { repository, workflow_run: wrongActor }, history), /Unverified/);
+    const wrongPr = { ...run, pull_requests: [{ ...pr, id: 99 }] };
+    assert.throws(() => verifyEvent('workflow_run', { repository, workflow_run: wrongPr }, history), /not associated/);
+});
+
+test('requires unique fork and commit evidence after a push', () => {
+    const fork = { ...pr.head.repo, id: 3 };
+    const moved = { ...pr, head: { ...pr.head, repo: fork, sha: 'new' } };
+    const forkEvent = { repository, workflow_run: { ...run, head_repository: fork, pull_requests: [] } };
+    const request = (sha: string, candidates = [moved]) =>
+        mockApi(opened, {
+            'pulls/12': moved,
+            'pulls?state=all&head=dev%3Afeature%2Ftest&per_page=100': candidates,
+            'pulls/12/commits?per_page=100': [{ sha }],
+        });
+    assert.equal(verifyEvent('workflow_run', forkEvent, request(run.head_sha)), expected);
+    assert.throws(() => verifyEvent('workflow_run', forkEvent, request('unrelated')), /Run commit/);
+    const ambiguous = request(run.head_sha, [moved, { ...moved, id: 99 }]);
+    assert.throws(() => verifyEvent('workflow_run', forkEvent, ambiguous), /ambiguous fork/);
+});
+
+test('skips a close without emitting write-job outputs when the source repository is gone', () => {
+    const closed = { ...opened, action: 'closed' };
+    const deleted = { ...pr, head: { ...pr.head, repo: null } };
+    const request = mockApi(closed, { 'pulls/12': deleted });
+    assert.equal(verifyEvent('workflow_run', event, request), undefined);
+    const missingSource = { repository, workflow_run: { ...run, head_repository: null } };
+    assert.equal(verifyEvent('workflow_run', missingSource, mockApi(closed)), undefined);
+});
+
+test('reports a missing Actions environment without a stack trace', () => {
+    const script = fileURLToPath(new URL('./verifyDiscordPr.ts', import.meta.url));
+    const result = spawnSync(process.execPath, [script], { env: {}, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr.trim(), 'Missing GitHub Actions environment');
 });
