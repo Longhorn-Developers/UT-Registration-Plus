@@ -2,12 +2,10 @@ import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import deleteSchedule from '@pages/background/lib/deleteSchedule';
 import duplicateSchedule from '@pages/background/lib/duplicateSchedule';
 import renameSchedule from '@pages/background/lib/renameSchedule';
-import { background } from '@shared/messages';
 import type { UserSchedule } from '@shared/types/UserSchedule';
 import Text from '@views/components/common/Text/Text';
 import { useEnforceScheduleLimit } from '@views/hooks/useEnforceScheduleLimit';
 import { useIsActiveSchedule } from '@views/hooks/useSchedules';
-import { LONGHORN_DEVELOPERS_ADMINS, LONGHORN_DEVELOPERS_HARDCODED } from '@views/lib/getGitHubStats';
 import clsx from 'clsx';
 import React, { useEffect, useState } from 'react';
 import { useTheme } from 'src/views/contexts/ThemeContext';
@@ -21,7 +19,6 @@ import TrashIcon from '~icons/ph/trash';
 import { Button } from './Button';
 import { usePrompt } from './DialogProvider/DialogProvider';
 import { ExtensionRootWrapper, styleResetClass } from './ExtensionRoot/ExtensionRoot';
-import Link from './Link';
 import { SortableListDragHandle } from './SortableListDragHandle';
 
 /**
@@ -33,7 +30,6 @@ interface ScheduleListItemProps {
 }
 
 const IS_STORYBOOK = import.meta.env.STORYBOOK;
-const teamMembers = [...LONGHORN_DEVELOPERS_ADMINS, ...LONGHORN_DEVELOPERS_HARDCODED];
 
 /**
  * This is a reusable dropdown component that can be used to toggle the visiblity of information
@@ -42,7 +38,6 @@ export default function ScheduleListItem({ schedule, onClick }: ScheduleListItem
     const isActive = useIsActiveSchedule(schedule.id);
     const [isEditing, setIsEditing] = useState(false);
     const [editorValue, setEditorValue] = useState(schedule.name);
-    const teamMember = teamMembers[Math.floor(Math.random() * teamMembers.length)];
 
     const { theme } = useTheme();
 
@@ -86,38 +81,6 @@ export default function ScheduleListItem({ schedule, onClick }: ScheduleListItem
     const handleBlur = async () => {
         if (editorValue.trim() !== '' && editorValue.trim() !== schedule.name) {
             schedule.name = (await renameSchedule(schedule.id, editorValue.trim())) as string;
-
-            if (schedule.name === '404') {
-                const url = chrome.runtime.getURL('/404.html');
-                background.openNewTab({ url });
-            }
-
-            if (Math.random() < 0.002) {
-                showDialog({
-                    title: 'Schedule name already taken',
-                    description: (
-                        <>
-                            <Text>Schedule name</Text>
-                            <Text className='text-ut-burntorange'> {schedule.name} </Text>
-                            <Text>
-                                is already taken.
-                                <br />
-                                <br />
-                                Join the&nbsp;
-                            </Text>
-                            <Link className='link' href='https://discord.gg/7pQDBGdmb7'>
-                                <Text>Discord</Text>
-                            </Link>
-                            <Text> to contact {teamMember?.name as string}.</Text>
-                        </>
-                    ),
-                    buttons: close => (
-                        <Button variant='minimal' color='ut-black' onClick={close}>
-                            Go Back
-                        </Button>
-                    ),
-                });
-            }
         }
         setIsEditing(false);
     };
