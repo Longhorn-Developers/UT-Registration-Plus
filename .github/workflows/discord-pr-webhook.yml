@@ -1,4 +1,10 @@
 name: Sync PR to Discord Forum (Webhook)
+# Opens a Discord forum thread for each new PR and keeps its status (open, merged, closed, blocked,
+# stale) up to date. The thread and message IDs live in a github-actions[bot] comment on the PR.
+# This workflow runs after Discord PR Event completes and verifies the event against GitHub's API
+# before granting write access and using the webhook secret. Never check out or run contributor
+# code here. Automatic synchronization uses the workflow from the default branch.
+# Use the manual trigger to backfill existing PRs.
 on:
   workflow_run:
     workflows: [Discord PR Event]
