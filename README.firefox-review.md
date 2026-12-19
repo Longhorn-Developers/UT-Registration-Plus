@@ -69,7 +69,18 @@ All build tools run locally and are open source:
 [UnoCSS](https://github.com/unocss/unocss),
 [Sass](https://github.com/sass/dart-sass), and
 [web-ext](https://github.com/mozilla/web-ext).
-The SQLite WebAssembly runtime comes from [sql.js](https://github.com/sql-js/sql.js).
+Grade distributions use [sql.js](https://github.com/sql-js/sql.js). The version
+is pinned in `package.json` and its integrity hash is in `pnpm-lock.yaml`.
+`src/views/lib/database/initializeDB.ts` imports the JavaScript loader and
+`sql.js/dist/sql-wasm.wasm` from that package. To verify the bundled binary
+after building on macOS or Linux, run:
+
+```bash
+shasum -a 256 node_modules/sql.js/dist/sql-wasm.wasm
+find dist/firefox -name '*.wasm' -exec shasum -a 256 {} \;
+```
+
+The packaged SQLite runtime should match the installed binary.
 
 ## Loading the Extension Manually
 
