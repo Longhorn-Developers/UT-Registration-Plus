@@ -6,6 +6,8 @@ name: Sync PR to Discord Forum (Webhook)
 # code here. Automatic synchronization uses the workflow from the default branch.
 # Use the manual trigger to backfill existing PRs.
 on:
+  schedule:
+    - cron: '17 */12 * * *'
   workflow_run:
     workflows: [Discord PR Event]
     types: [completed]
@@ -240,3 +242,99 @@ jobs:
             REPLY_PAYLOAD=$(jq -n --arg content "$REPLY_TEXT" '{content: $content, allowed_mentions: {parse: []}}')
             discord POST "${WEBHOOK_URL}?thread_id=${THREAD_ID}" "$REPLY_PAYLOAD" >/dev/null
           fi
+
+  discover:
+    if: >-
+      github.event_name == 'schedule' &&
+      github.repository == 'Longhorn-Developers/UT-Registration-Plus' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      numbers: ${{ steps.discover.outputs.numbers }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/discord
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - id: discover
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/discord/reconcileDiscordPr.ts discover
+
+  reconcile:
+    needs: discover
+    if: needs.discover.outputs.numbers != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        number: ${{ fromJSON(needs.discover.outputs.numbers) }}
+    # Share the live sync lock. Read current state only once this job starts.
+    concurrency:
+      group: discord-pr-${{ matrix.number }}
+      queue: max
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/discord
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Reconcile existing Discord message
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEBHOOK_URL: ${{ secrets.DISCORD_PR_CHANNEL_WEBHOOK_URL }}
+          PR_NUMBER: ${{ matrix.number }}
+        run: node scripts/discord/reconcileDiscordPr.ts reconcile
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: result-${{ github.run_attempt }}-${{ matrix.number }}
+          path: result.txt
+          retention-days: 1
+          if-no-files-found: error
+
+  summarize:
+    needs: [discover, reconcile]
+    if: always() && needs.discover.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Count completed checks and missing results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBERS: ${{ needs.discover.outputs.numbers }}
+        run: |
+          set -euo pipefail
+          checked=$(jq length <<<"$NUMBERS")
+          corrected=0
+          skipped=0
+          if (( checked )); then
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p "result-$GITHUB_RUN_ATTEMPT-*" || echo "::warning::Could not download all results"
+            for number in $(jq -r '.[]' <<<"$NUMBERS"); do
+              file="result-$GITHUB_RUN_ATTEMPT-$number/result.txt"
+              [[ -f "$file" ]] || continue
+              case "$(<"$file")" in
+                corrected) corrected=$((corrected + 1)) ;;
+                skipped) skipped=$((skipped + 1)) ;;
+              esac
+            done
+          fi
+          failed=$((checked - corrected - skipped))
+          echo "Discord PRs: $checked checked, $corrected corrected, $skipped skipped, $failed failed." >> "$GITHUB_STEP_SUMMARY"
+          exit "$((failed > 0))"
