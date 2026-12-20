@@ -14,6 +14,7 @@ type Comment = { user: { login: string } | null; body: string };
 type Request = (url: string, init: RequestInit) => Promise<Response>;
 
 const windowMs = 72 * 60 * 60 * 1000;
+class ArchivedThreadError extends Error {}
 
 export function client(
     repo: string,
@@ -34,6 +35,12 @@ export function client(
             if (response?.ok || response?.status === 404) return response;
 
             const status = response?.status ?? 0;
+            if (response && init.method === 'PATCH' && (status === 400 || status === 403)) {
+                const error = await response.json().catch(() => null);
+                if (error?.code === 50083) throw new ArchivedThreadError('Discord thread is archived');
+            }
+            // A timeout or server error may follow a successful POST. Never replay an ambiguous reply.
+            if (init.method === 'POST' && status !== 429) throw new Error('Could not reopen Discord thread');
             const retryAfter = response?.headers.get('retry-after');
             const limited = status === 429 || (status === 403 && Boolean(retryAfter));
             if (attempt >= 3 || (status && status < 500 && !limited && status !== 408)) {
@@ -105,11 +112,27 @@ export function client(
             const status = statusLine(pr);
             if (lines.at(-2) === status) return 'skipped';
             lines[lines.length - 2] = status;
-            const edit = await send(url, {
+            const update = {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ content: lines.join('\n'), allowed_mentions: { parse: [] } }),
-            });
+            };
+            let edit: Response;
+            try {
+                edit = await send(url, update);
+            } catch (error) {
+                if (!(error instanceof ArchivedThreadError)) throw error;
+                const reply = await send(`${webhook}?thread_id=${ids.thread}&wait=true`, {
+                    method: 'POST',
+                    headers: update.headers,
+                    body: JSON.stringify({
+                        content: 'Refreshing PR status from GitHub.',
+                        allowed_mentions: { parse: [] },
+                    }),
+                });
+                if (!reply.ok) throw new Error('Could not reopen Discord thread');
+                edit = await send(url, update);
+            }
             if (edit.ok) return 'corrected';
         }
         console.warn(`::warning::Discord message missing for PR #${number}`);

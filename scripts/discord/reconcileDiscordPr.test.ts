@@ -26,6 +26,8 @@ function fixture(changes = {}, initial = 'OPEN', comments = [marker], responses:
     const edits: string[] = [];
     const delays: number[] = [];
     const calls: string[] = [];
+    const methods: string[] = [];
+    const replies: string[] = [];
     const api = client(
         'org/repo',
         'secret',
@@ -34,8 +36,16 @@ function fixture(changes = {}, initial = 'OPEN', comments = [marker], responses:
             calls.push(url);
             if (url.endsWith('/pulls/12')) return Response.json({ ...pull, ...changes });
             if (url.includes('/issues/12/comments?')) return Response.json(comments);
-            assert.equal(url, `${webhook}/messages/456?thread_id=123`);
+            methods.push(init.method ?? 'GET');
             assert.equal(new Headers(init.headers).has('Authorization'), false);
+            if (init.method === 'POST') {
+                assert.equal(url, `${webhook}?thread_id=123&wait=true`);
+                const body = JSON.parse(String(init.body));
+                assert.deepEqual(body.allowed_mentions, { parse: [] });
+                replies.push(body.content);
+                return responses.shift() ?? Response.json({ id: '789' });
+            }
+            assert.equal(url, `${webhook}/messages/456?thread_id=123`);
             const response = responses.shift();
             if (response) return response;
             if (init.method === 'PATCH') {
@@ -52,7 +62,7 @@ function fixture(changes = {}, initial = 'OPEN', comments = [marker], responses:
             delays.push(ms);
         }
     );
-    return { run: () => api.reconcile(12, now), edits, calls, delays };
+    return { run: () => api.reconcile(12, now), edits, calls, delays, methods, replies };
 }
 
 test('conflicting PRs get one silent status edit, including removal and reopening', async () => {
@@ -68,11 +78,47 @@ test('conflicting PRs get one silent status edit, including removal and reopenin
         [{ ...closed, merged: true }, 'OPEN', 'MERGED'],
     ];
     for (const [changes, initial, expected] of cases) {
-        const { run, edits } = fixture(changes, initial);
+        const { run, edits, methods } = fixture(changes, initial);
         assert.equal(await run(), 'corrected');
         assert.equal(await run(), 'skipped');
         assert.deepEqual(edits, [message(expected)]);
+        assert.deepEqual(methods, ['GET', 'PATCH', 'GET']);
     }
+});
+
+const original = () => Response.json({ content: message('OPEN') });
+const archived = () => Response.json({ code: 50083 }, { status: 400 });
+
+test('reopens an archived thread once, corrects the status and stays silent on the next run', async () => {
+    const scenario = fixture(closed, 'OPEN', [marker], [original(), archived()]);
+    assert.equal(await scenario.run(), 'corrected');
+    assert.equal(await scenario.run(), 'skipped');
+    assert.deepEqual(scenario.methods, ['GET', 'PATCH', 'POST', 'PATCH', 'GET']);
+    assert.deepEqual(scenario.replies, ['Refreshing PR status from GitHub.']);
+    assert.deepEqual(scenario.edits, [message('CLOSED')]);
+});
+
+test('does not post for unrelated edit errors or an archived-thread error on read', async () => {
+    for (const responses of [
+        [original(), Response.json({ code: 50013 }, { status: 403 })],
+        [original(), new Response('Bad Request', { status: 400 })],
+        [archived()],
+    ]) {
+        const scenario = fixture(closed, 'OPEN', [marker], responses);
+        await assert.rejects(scenario.run(), /HTTP 40[03]/);
+        assert.deepEqual(scenario.replies, []);
+    }
+});
+
+test('never repeats an ambiguous or rejected reply, or loops when the thread remains archived', async () => {
+    for (const status of [403, 404, 503]) {
+        const scenario = fixture(closed, 'OPEN', [marker], [original(), archived(), new Response(null, { status })]);
+        await assert.rejects(scenario.run(), /Could not reopen/);
+        assert.deepEqual(scenario.methods, ['GET', 'PATCH', 'POST']);
+    }
+    const scenario = fixture(closed, 'OPEN', [marker], [original(), archived(), Response.json({}), archived()]);
+    await assert.rejects(scenario.run(), /archived/);
+    assert.deepEqual(scenario.methods, ['GET', 'PATCH', 'POST', 'PATCH']);
 });
 
 test('only open PRs without a trusted marker qualify for automatic thread creation', async () => {
