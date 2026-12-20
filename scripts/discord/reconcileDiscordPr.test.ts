@@ -101,19 +101,30 @@ test('pages open and closed PRs, excludes bots and filters by closure even after
         assert.equal(query.get('page'), '2');
         return Response.json(
             open
-                ? [{ ...pull, number: 13 }, { ...pull, number: 14, ...dependabot }]
-                : [{ ...pull, ...closed, number: 15 }, { ...pull, ...closed, closed_at: old, updated_at: old }]
+                ? [
+                      { ...pull, number: 13 },
+                      { ...pull, number: 14, ...dependabot },
+                  ]
+                : [
+                      { ...pull, ...closed, number: 15 },
+                      { ...pull, ...closed, closed_at: old, updated_at: old },
+                  ]
         );
     });
     assert.deepEqual(await api.discover(now), [12, 13, 15]);
 });
 
 test('retries transient failures and honors both Discord retry hints', async () => {
-    const { run, edits, delays } = fixture(closed, 'OPEN', [marker], [
-        new Response(null, { status: 503 }),
-        new Response(null, { status: 429, headers: { 'Retry-After': '3' } }),
-        Response.json({ retry_after: 4.5 }, { status: 429 }),
-    ]);
+    const { run, edits, delays } = fixture(
+        closed,
+        'OPEN',
+        [marker],
+        [
+            new Response(null, { status: 503 }),
+            new Response(null, { status: 429, headers: { 'Retry-After': '3' } }),
+            Response.json({ retry_after: 4.5 }, { status: 429 }),
+        ]
+    );
     assert.equal(await run(), 'corrected');
     assert.deepEqual(delays, [1000, 3000, 4500]);
     assert.equal(edits.length, 1);
