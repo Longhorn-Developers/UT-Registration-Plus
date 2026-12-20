@@ -76,21 +76,22 @@ export function client(
     }
 
     async function marker(number: number) {
+        let pending = false;
         for await (const comment of pages<Comment>(`issues/${number}/comments?`)) {
             if (comment.user?.login !== 'github-actions[bot]') continue;
+            if (comment.body.startsWith('<!-- discord-pr-sync:pending -->')) pending = true;
             const match = /^<!-- discord-pr-sync:(\d+):(\d+) -->(?:\r?\n|$)/.exec(comment.body);
             if (match) return { thread: match[1], message: match[2] };
         }
+        return pending ? 'pending' : undefined;
     }
 
     async function reconcile(number: number, now = Date.now()) {
         const pr = await github<Detail>(`pulls/${number}`);
         if (!eligible(pr, now)) return 'skipped';
         const ids = await marker(number);
-        if (!ids) {
-            console.log(`::notice::No Discord marker for PR #${number}. Backfill manually if needed.`);
-            return 'skipped';
-        }
+        if (!ids) return pr.state === 'open' ? 'missing-open' : 'missing-marker';
+        if (ids === 'pending') return 'pending';
 
         const url = `${webhook}/messages/${ids.message}?thread_id=${ids.thread}`;
         const response = await send(url, {});

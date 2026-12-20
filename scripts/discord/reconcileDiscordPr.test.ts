@@ -75,13 +75,26 @@ test('conflicting PRs get one silent status edit, including removal and reopenin
     }
 });
 
-test('current, deleted, unmarked, forged and Dependabot messages produce no writes', async () => {
+test('only open PRs without a trusted marker qualify for automatic thread creation', async () => {
     const forged = { ...marker, user: pull.user };
+    const pending = { ...marker, body: '<!-- discord-pr-sync:pending -->\nCreating thread' };
+    for (const [scenario, expected] of [
+        [fixture({}, 'OPEN', []), 'missing-open'],
+        [fixture({}, 'OPEN', [forged]), 'missing-open'],
+        [fixture(closed, 'OPEN', []), 'missing-marker'],
+        [fixture({ ...closed, merged: true }, 'OPEN', []), 'missing-marker'],
+        [fixture({}, 'OPEN', [pending]), 'pending'],
+    ] as const) {
+        assert.equal(await scenario.run(), expected);
+        assert.ok(scenario.calls.every(url => url.startsWith('https://api.github.com/')));
+    }
+    assert.equal(await fixture({}, 'OPEN', [pending, marker]).run(), 'skipped');
+});
+
+test('current, deleted and Dependabot messages are skipped without writes', async () => {
     for (const scenario of [
         fixture(),
         fixture(closed, 'OPEN', [marker], [new Response(null, { status: 404 })]),
-        fixture(closed, 'OPEN', []),
-        fixture(closed, 'OPEN', [forged]),
         fixture({ ...closed, ...dependabot }),
     ]) {
         assert.equal(await scenario.run(), 'skipped');
