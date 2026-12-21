@@ -6,7 +6,7 @@ import { test } from 'vitest';
 
 // Run the actual live sync step with local stand-ins for GitHub and Discord.
 const workflow = readFileSync(new URL('../../.github/workflows/discord-pr-webhook.yml', import.meta.url), 'utf8');
-const step = /run: &sync_discord \|\r?\n((?: {10}.*\r?\n|\r?\n)+)/.exec(workflow)?.[1];
+const step = /run: \|\r?\n((?: {10}.*\r?\n|\r?\n)+)/.exec(workflow)?.[1];
 assert.ok(step);
 const mocks = `
 gh() {
