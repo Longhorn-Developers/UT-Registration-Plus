@@ -297,6 +297,7 @@ jobs:
       pull-requests: read
     outputs:
       numbers: ${{ steps.discover.outputs.numbers }}
+      attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -363,6 +364,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBERS: ${{ needs.discover.outputs.numbers }}
+          FIRST_ATTEMPT: ${{ needs.discover.outputs.attempt }}
         run: |
           set -euo pipefail
           checked=$(jq length <<<"$NUMBERS")
@@ -371,9 +373,13 @@ jobs:
           missing_markers=()
           backfill=()
           if (( checked )); then
-            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p "result-$GITHUB_RUN_ATTEMPT-*" || echo "::warning::Could not download all results"
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p "result-*" || echo "::warning::Could not download all results"
             for number in $(jq -r '.[]' <<<"$NUMBERS"); do
-              file="result-$GITHUB_RUN_ATTEMPT-$number/result.txt"
+              # "Re-run failed jobs" keeps earlier passes, so use the newest result since discovery ran.
+              for (( attempt = GITHUB_RUN_ATTEMPT; attempt >= FIRST_ATTEMPT; attempt-- )); do
+                file="result-$attempt-$number/result.txt"
+                [[ ! -f "$file" ]] || break
+              done
               [[ -f "$file" ]] || continue
               case "$(<"$file")" in
                 corrected) corrected=$((corrected + 1)); continue ;;
