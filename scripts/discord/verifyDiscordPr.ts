@@ -193,6 +193,7 @@ export function verifyEvent(trigger: string, event: Event, request: Request = gi
     // Only canonical values cross into the job with write access.
     const label = hint.label?.toLowerCase();
     const safeLabel = label === 'blocked' || label === 'stale' ? label : '';
+    if ((hint.action === 'labeled' || hint.action === 'unlabeled') && !safeLabel) return;
     return `number=${pr.number}\naction=${hint.action}\nlabel=${safeLabel}\n`;
 }
 

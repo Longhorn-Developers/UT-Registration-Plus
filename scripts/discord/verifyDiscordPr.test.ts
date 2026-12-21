@@ -133,6 +133,23 @@ test('checks label, actor, action and timestamp against GitHub activity', () => 
     }
 });
 
+test.each(['labeled', 'unlabeled'])('only forwards blocked and stale for %s events', action => {
+    for (const [label, canonical] of [
+        ['bug', null],
+        ['feature', null],
+        ['stale-docs', null],
+        ['Blocked', 'blocked'],
+        ['STALE', 'stale'],
+    ] as const) {
+        const activity = { event: action, actor: author, label: { name: label }, created_at: pr.created_at };
+        const request = mockApi({ ...opened, action, label }, { 'issues/12/events?per_page=100': [activity] });
+        const inputs = { pr_number: '12', action, label_name: label };
+        const output = canonical ? `number=12\naction=${action}\nlabel=${canonical}\n` : undefined;
+        assert.equal(verifyEvent('workflow_run', event, request), output, label);
+        assert.equal(verifyEvent('workflow_dispatch', { repository, inputs }, request), output, label);
+    }
+});
+
 test('accepts a merge event for a verified merged PR', () => {
     const request = mockApi(
         { ...opened, action: 'closed' },
