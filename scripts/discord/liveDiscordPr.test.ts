@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { test } from 'vitest';
+import { test as baseTest } from 'vitest';
+
+// These tests need bash and jq, which Windows lacks. CI runs them on Linux.
+const test = baseTest.skipIf(process.platform === 'win32');
 
 // Run the actual live sync step with local stand-ins for GitHub and Discord.
 const workflow = readFileSync(new URL('../../.github/workflows/discord-pr-webhook.yml', import.meta.url), 'utf8');

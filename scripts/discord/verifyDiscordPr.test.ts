@@ -5,8 +5,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test } from 'vitest';
+import { test as baseTest } from 'vitest';
 import { readArtifact, verifyEvent } from './verifyDiscordPr';
+
+// These tests need zip and unzip, which Windows lacks. CI runs them on Linux.
+const test = baseTest.skipIf(process.platform === 'win32');
 
 const repository = { id: 1 };
 const author = { id: 5, login: 'dev' };
