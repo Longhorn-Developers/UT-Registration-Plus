@@ -10,7 +10,7 @@ import { calcDirectPathStats, PathStats } from './PathStats';
 import TimeWarningLabel from './TimeWarningLabel';
 import type { DayCode, NodeId, NodeType, ProcessInPersonMeetings } from './types';
 import { DAY_MAPPING } from './types';
-import { getMidpoint } from './utils';
+import { getDismissalTime, getMidpoint } from './utils';
 import ZoomPanControls from './ZoomPanControls';
 
 // Image: 783x753
@@ -158,8 +158,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                 paths.push({
                     start: currentCourse.location.building,
                     end: nextCourse.location.building,
-                    startTime: currentCourse.normalizedEndTime,
-                    endTime: nextCourse.normalizedStartTime,
+                    startTime: getDismissalTime(currentCourse.normalizedStartTime, currentCourse.normalizedEndTime),                    endTime: nextCourse.normalizedStartTime,
                     colors: currentCourse.colors,
                     startCourseName: currentCourse.fullName,
                     endCourseName: nextCourse.fullName,
