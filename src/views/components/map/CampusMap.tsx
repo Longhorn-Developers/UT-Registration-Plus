@@ -46,7 +46,7 @@ type CampusMapProps = {
  * This component renders a map of the campus with interactive features such as:
  * - Selecting buildings to create a path.
  * - Displaying daily paths between sequential classes.
- * - Highlighting paths with less than 15 minutes transition time.
+ * - Highlighting paths where the walk takes at least as long as the transition time.
  * - Zooming and panning the map.
  * - Toggling visibility of different map elements.
  *
@@ -158,7 +158,8 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                 paths.push({
                     start: currentCourse.location.building,
                     end: nextCourse.location.building,
-                    startTime: getDismissalTime(currentCourse.normalizedStartTime, currentCourse.normalizedEndTime),                    endTime: nextCourse.normalizedStartTime,
+                    startTime: getDismissalTime(currentCourse.normalizedStartTime, currentCourse.normalizedEndTime),
+                    endTime: nextCourse.normalizedStartTime,
                     colors: currentCourse.colors,
                     startCourseName: currentCourse.fullName,
                     endCourseName: nextCourse.fullName,
@@ -176,10 +177,12 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
 
         const paths = getDailyPaths(coursesForDay);
 
-        return paths.map(path => ({
-            ...path,
-            timeBetweenClasses: Math.floor(path.endTime - path.startTime),
-        }));
+        return paths.map(path => {
+            const timeBetweenClasses = Math.floor(path.endTime - path.startTime);
+            const walkingTime = calcDirectPathStats({ startId: path.start, endId: path.end })?.walkingTimeMinutes ?? 0;
+
+            return { ...path, timeBetweenClasses, showWarning: timeBetweenClasses <= walkingTime };
+        });
     }, [selectedDay, processedCourses, getDailyPaths]);
 
     // Memoized set of important buildings - buildings in active paths or daily routes
@@ -671,7 +674,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                                         color={path.colors?.primaryColor || '#BF5700'}
                                         className='stroke-4 opacity-50 transition-opacity duration-300 hover:opacity-80'
                                     />
-                                    {path.timeBetweenClasses < 15 &&
+                                    {path.showWarning &&
                                         (() => {
                                             const midpoint = getMidpoint(path.start, path.end);
                                             return midpoint ? (
@@ -806,7 +809,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                                         ft)
                                         {' - '}
                                         {path.timeBetweenClasses} min transition
-                                        {path.timeBetweenClasses < 15 && ' ⚠️'}
+                                        {path.showWarning && ' ⚠️'}
                                     </p>
                                     <p className='ml-2'>{path.endCourseName}</p>
                                 </button>
