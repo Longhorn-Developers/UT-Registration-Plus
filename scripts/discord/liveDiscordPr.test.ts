@@ -4,7 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'vitest';
+import { test as baseTest } from 'vitest';
+
+// These tests need bash and jq, which Windows lacks. CI runs them on Linux.
+const test = baseTest.skipIf(process.platform === 'win32');
 
 // Run the actual live sync step with local stand-ins for GitHub and Discord.
 const workflow = readFileSync(new URL('../../.github/workflows/discord-pr-webhook.yml', import.meta.url), 'utf8');
