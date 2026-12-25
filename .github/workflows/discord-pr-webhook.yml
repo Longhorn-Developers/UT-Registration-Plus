@@ -122,7 +122,7 @@ jobs:
               return 0
             fi
             if [[ "$bodies" == *"$PENDING_MARKER"* ]]; then
-              echo "::warning::Thread creation for PR #$PR_NUMBER needs manual verification. Check Discord before retrying."
+              echo "::warning::Thread creation for PR #$PR_NUMBER needs manual verification. If Discord has no thread, delete the pending bot comment and run opened again."
               exit 0
             fi
             return 1
@@ -134,10 +134,11 @@ jobs:
           discord() {
             local method="$1" url="$2" payload="$3" attempt out code delay
             for attempt in 1 2 3 4; do
+              # A timeout is not retried, because Discord may have already handled the request.
               if out=$(curl -sS -f -X "$method" \
                 -H "Content-Type: application/json" \
                 -d "$payload" \
-                "$url" -w '\n%{http_code} %header{retry-after}'); then
+                "$url" --max-time 15 -w '\n%{http_code} %header{retry-after}'); then
                 printf '%s\n' "${out%$'\n'*}"
                 return 0
               fi
@@ -217,18 +218,16 @@ jobs:
                   allowed_mentions: {parse: []}
                 }')
 
-            # Reserve the marker before a non-idempotent scheduled POST. If either API
-            # fails, leave it for review instead of posting again every 12 hours.
-            if [[ "$ACTION" == "backfill" ]]; then
-              pending_body="$PENDING_MARKER"$'\n'"Creating the Discord thread for this PR. [Workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
-              comment_id=$(gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" -f body="$pending_body" --jq '.id')
-              [[ "$comment_id" =~ ^[0-9]+$ ]] || exit 1
-            fi
+            # Reserve the marker before the non-idempotent POST. If either API fails,
+            # leave it for review so the scheduled job never creates a second thread.
+            pending_body="$PENDING_MARKER"$'\n'"Creating the Discord thread for this PR. [Workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            comment_id=$(gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" -f body="$pending_body" --jq '.id')
+            [[ "$comment_id" =~ ^[0-9]+$ ]] || exit 1
 
             RESPONSE=$(discord POST "${WEBHOOK_URL}?wait=true" "$PAYLOAD") || {
               rc=$?
               # Rate limited means no thread exists, so let the next scheduled run try again.
-              if [[ "$rc" == 29 && "$ACTION" == "backfill" ]]; then
+              if [[ "$rc" == 29 ]]; then
                 gh api -X DELETE "repos/$GH_REPO/issues/comments/$comment_id" >/dev/null
               fi
               exit "$rc"
@@ -243,12 +242,8 @@ jobs:
             THREAD_URL="https://discord.com/channels/743636346727301172/${THREAD_ID}"
             COMMENT_BODY="<!-- discord-pr-sync:${THREAD_ID}:${MESSAGE_ID} -->"$'\n'
             COMMENT_BODY+="This PR has a [thread](${THREAD_URL}) in the [Longhorn Developers Discord](https://discord.gg/7pQDBGdmb7). Status changes are posted there automatically."
-            if [[ "$ACTION" == "backfill" ]]; then
-              echo "Discord thread for [#$PR_NUMBER]($PR_URL) created: [thread]($THREAD_URL), message $MESSAGE_ID." >> "$GITHUB_STEP_SUMMARY"
-              gh api -X PATCH "repos/$GH_REPO/issues/comments/$comment_id" -f body="$COMMENT_BODY" >/dev/null
-            else
-              gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" -f body="$COMMENT_BODY" >/dev/null
-            fi
+            echo "Discord thread for [#$PR_NUMBER]($PR_URL) created: [thread]($THREAD_URL), message $MESSAGE_ID." >> "$GITHUB_STEP_SUMMARY"
+            gh api -X PATCH "repos/$GH_REPO/issues/comments/$comment_id" -f body="$COMMENT_BODY" >/dev/null
             exit 0
           fi
 

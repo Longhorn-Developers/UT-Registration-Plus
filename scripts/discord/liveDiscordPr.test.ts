@@ -1,7 +1,9 @@
 // @vitest-environment node
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'vitest';
 
 // Run the actual live sync step with local stand-ins for GitHub and Discord.
@@ -67,4 +69,66 @@ test('live sync stops on reply failure and keeps duplicate opened events silent'
         sync('opened').map(call => call.method),
         ['PATCH']
     );
+});
+
+// Keep the PR's bot comment and Discord threads on disk so they persist between runs.
+const statefulMocks = `
+sleep() { :; }
+gh() {
+    case "$*" in
+        *--paginate*) cat comment 2>/dev/null || true ;;
+        *pulls/12) echo '{"title":"Test","html_url":"https://github.com/org/repo/pull/12","user":{"login":"dev"},"state":"open","merged":false,"labels":[]}' ;;
+        *users/dev*) echo Dev ;;
+        *DELETE*) rm comment ;;
+        *PATCH*) [[ "$FAIL" != comment ]] || return 1; printf '%s' "\${6#body=}" > comment ;;
+        *) [[ "$FAIL" != reserve ]] || return 1; printf '%s' "\${4#body=}" > comment; echo 7 ;;
+    esac
+}
+curl() {
+    [[ " $* " == *" --max-time 15 "* ]] || exit 98
+    if [[ "$FAIL" == limited ]]; then printf '\\n429 1'; return 22; fi
+    if [[ "$4" == POST ]]; then echo thread >> threads; fi
+    if [[ "$FAIL" == timeout ]]; then printf '\\n000 '; return 28; fi
+    printf '{"channel_id":"123","id":"456"}\\n200 '
+}
+`;
+
+test.each([
+    { fail: 'none', status: 0, comment: /sync:123:456 / },
+    { fail: 'reserve', status: 1, comment: /sync:123:456 / },
+    { fail: 'limited', status: 29, comment: /sync:123:456 / },
+    { fail: 'timeout', status: 22, comment: /sync:pending / },
+    { fail: 'comment', status: 1, comment: /sync:pending / },
+])('opened then backfill creates one thread when the first run hits: $fail', ({ fail, status, comment }) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'discord-live-'));
+    const attempt = (action: string, failure: string) =>
+        spawnSync('bash', ['-ec', statefulMocks + step], {
+            cwd,
+            encoding: 'utf8',
+            env: {
+                PATH: process.env.PATH,
+                NODE_ENV: 'test',
+                WEBHOOK_URL: 'https://discord.test/webhook',
+                GH_REPO: 'org/repo',
+                PR_NUMBER: '12',
+                ACTION: action,
+                TAG_REPO: '1',
+                TAG_OPEN: '2',
+                GITHUB_SERVER_URL: 'https://github.com',
+                GITHUB_REPOSITORY: 'org/repo',
+                GITHUB_RUN_ID: '1',
+                GITHUB_STEP_SUMMARY: join(cwd, 'summary'),
+                FAIL: failure,
+            },
+        });
+    try {
+        const first = attempt('opened', fail);
+        assert.equal(first.status, status, first.stderr);
+        const second = attempt('backfill', 'none');
+        assert.equal(second.status, 0, second.stderr);
+        assert.equal(readFileSync(join(cwd, 'threads'), 'utf8').trim().split('\n').length, 1);
+        assert.match(readFileSync(join(cwd, 'comment'), 'utf8'), comment);
+    } finally {
+        rmSync(cwd, { recursive: true, force: true });
+    }
 });
