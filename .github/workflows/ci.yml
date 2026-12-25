@@ -18,6 +18,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Check for obfuscator-style identifiers
+        run: |
+          if git grep -nE '\b_0x[[:xdigit:]]{4,}\b' -- 'src/*.[jt]s' 'src/*.[jt]sx'; then
+            echo "::error::Replace obfuscated identifiers with readable source before packaging."
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
       - name: Install dependencies
