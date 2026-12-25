@@ -179,9 +179,13 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
 
         return paths.map(path => {
             const timeBetweenClasses = Math.floor(path.endTime - path.startTime);
-            const walkingTime = calcDirectPathStats({ startId: path.start, endId: path.end })?.walkingTimeMinutes ?? 0;
+            const pathStats = calcDirectPathStats({ startId: path.start, endId: path.end });
 
-            return { ...path, timeBetweenClasses, showWarning: timeBetweenClasses <= walkingTime };
+            // Fall back to a 15 minute cutoff if walk time is unknown
+            let showWarning = timeBetweenClasses < 15;
+            if (pathStats) showWarning = timeBetweenClasses <= pathStats.walkingTimeMinutes;
+
+            return { ...path, timeBetweenClasses, showWarning };
         });
     }, [selectedDay, processedCourses, getDailyPaths]);
 
