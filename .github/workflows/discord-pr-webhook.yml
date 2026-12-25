@@ -130,7 +130,8 @@ jobs:
 
           # Every payload sets allowed_mentions to nothing, so names like "@everyone" in PR data
           # never ping anyone.
-          # A 429 means Discord did nothing, so it is always safe to retry. Returns 29 if still limited.
+          # A 429 means Discord did nothing, so it is always safe to retry. Returns 29 if still limited
+          # or if Discord refused the request, since neither can have created anything.
           discord() {
             local method="$1" url="$2" payload="$3" attempt out code delay
             for attempt in 1 2 3 4; do
@@ -143,7 +144,11 @@ jobs:
                 return 0
               fi
               read -r code delay <<<"${out##*$'\n'}" || true
-              [[ "$code" == 429 ]] || return 22
+              case "$code" in
+                429) ;;
+                400|401|403|404) return 29 ;;
+                *) return 22 ;;
+              esac
               [[ "$delay" =~ ^[0-9]+$ ]] || delay=5
               if (( attempt == 4 || delay > 60 )); then return 29; fi
               sleep "$((delay + 1))"
@@ -218,7 +223,7 @@ jobs:
                   allowed_mentions: {parse: []}
                 }')
 
-            # Reserve the marker before the non-idempotent POST. If either API fails,
+            # Reserve the marker before the non-idempotent POST. If the result is unclear,
             # leave it for review so the scheduled job never creates a second thread.
             pending_body="$PENDING_MARKER"$'\n'"Creating the Discord thread for this PR. [Workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
             comment_id=$(gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" -f body="$pending_body" --jq '.id')
@@ -226,7 +231,7 @@ jobs:
 
             RESPONSE=$(discord POST "${WEBHOOK_URL}?wait=true" "$PAYLOAD") || {
               rc=$?
-              # Rate limited means no thread exists, so let the next scheduled run try again.
+              # Rate limited or refused means no thread exists, so let the next run try again.
               if [[ "$rc" == 29 ]]; then
                 gh api -X DELETE "repos/$GH_REPO/issues/comments/$comment_id" >/dev/null
               fi
@@ -365,6 +370,7 @@ jobs:
           checked=$(jq length <<<"$NUMBERS")
           corrected=0
           skipped=0
+          stuck=0
           missing_markers=()
           backfill=()
           if (( checked )); then
@@ -381,7 +387,11 @@ jobs:
                 skipped) skipped=$((skipped + 1)); continue ;;
                 missing-open) backfill+=("$number"); reason="automatic creation requested" ;;
                 missing-marker) reason="closed or merged, manual backfill only" ;;
-                pending) reason="incomplete creation, check Discord before retrying" ;;
+                pending)
+                  stuck=$((stuck + 1))
+                  reason="incomplete creation, check Discord before retrying"
+                  echo "::warning::PR #$number has a stuck Discord thread. Check Discord, then fix or delete the pending bot comment."
+                  ;;
                 *) continue ;;
               esac
               missing_markers+=("- [#$number]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$number) ($reason)")
@@ -400,7 +410,8 @@ jobs:
               printf '%s\n' "${missing_markers[@]}"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-          exit "$((failed > 0))"
+          # Fail on stuck PRs too, because only a person can resolve them.
+          exit "$((failed > 0 || stuck > 0))"
   backfill:
     needs: summarize
     if: |-
