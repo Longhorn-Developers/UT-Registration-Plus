@@ -156,7 +156,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
 
             if (currentCourse?.location?.building && nextCourse?.location?.building) {
                 paths.push({
-                    // null when the building isn't on the map
+                    // null when the map has no walk data for the building
                     start: resolveCourseBuilding(currentCourse.location.building),
                     end: resolveCourseBuilding(nextCourse.location.building),
                     startTime: currentCourse.normalizedEndTime,
@@ -760,7 +760,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                                 {relevantPaths.reduce((total, path) => total + (path.stats?.distanceInFeet || 0), 0)} ft
                             </p>
                             {relevantPaths.some(path => !path.stats) && (
-                                <p className='text-xs text-gray-600'>Totals skip walks not on the map</p>
+                                <p className='text-xs text-gray-600'>Totals skip walks with no data</p>
                             )}
                         </div>
                         <div className='space-y-4'>
@@ -785,7 +785,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                                     <p className='ml-2'>
                                         {path.stats
                                             ? `(${path.stats.walkingTimeMinutes} min, ${path.stats.distanceInFeet} ft)`
-                                            : '(not on map)'}
+                                            : '(no walk data)'}
                                         {' - '}
                                         {path.timeBetweenClasses} min transition
                                         {path.timeBetweenClasses < 15 && ' ⚠️'}

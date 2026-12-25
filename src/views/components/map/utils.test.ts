@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveCourseBuilding } from './utils';
 
 describe('resolveCourseBuilding', () => {
-    it('returns the map node ID of a building on the map', () => {
+    it('returns the map node ID of a building that has one', () => {
         expect(resolveCourseBuilding('GDC')).toBe('GDC');
     });
 
@@ -11,7 +11,7 @@ describe('resolveCourseBuilding', () => {
         expect(resolveCourseBuilding(' gdc ')).toBe('GDC');
     });
 
-    it('returns null for a building that is not on the map', () => {
+    it('returns null for a building that has no map node', () => {
         expect(resolveCourseBuilding('NOT A BUILDING')).toBeNull();
     });
 

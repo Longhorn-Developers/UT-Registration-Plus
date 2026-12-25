@@ -6,7 +6,7 @@ import { isValidNode, NEIGHBOR_DISTANCE_THRESHOLD } from './types';
  * Finds the campus map node for a course's building code.
  *
  * @param building - The building code from the course's location, such as "GDC".
- * @returns The ID of the building's map node, or null if the building is missing or not on the map.
+ * @returns The ID of the building's map node, or null if the building is missing or has no node.
  */
 export const resolveCourseBuilding = (building?: string): NodeId | null => {
     const id = building?.trim().toUpperCase();
