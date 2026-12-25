@@ -91,6 +91,7 @@ curl() {
     [[ " $* " == *" --max-time 15 "* ]] || exit 98
     echo "$4" >> calls
     if [[ "$FAIL" == limited ]]; then printf '\\n429 1'; return 22; fi
+    if [[ "$FAIL" == offline ]]; then printf '\\n000 '; return 7; fi
     if [[ "$FAIL" == flaky && $(wc -l < calls) == 1 ]]; then printf '\\n503 '; return 22; fi
     if [[ "$FAIL" == deleted ]]; then printf '{"code":10008}\\n404 '; return 22; fi
     if [[ "$FAIL" =~ ^[0-9]+$ ]]; then printf '{}\\n%s ' "$FAIL"; return 22; fi
@@ -150,6 +151,7 @@ test.each([
     { fail: '401', status: 29 },
     { fail: '403', status: 29 },
     { fail: '404', status: 29 },
+    { fail: 'offline', status: 29 },
     { fail: 'timeout', status: 22, stuck: true },
     { fail: 'comment', status: 1, stuck: true },
     { fail: '500', status: 22, stuck: true, threads: 0 },

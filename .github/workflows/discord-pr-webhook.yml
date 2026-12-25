@@ -133,10 +133,10 @@ jobs:
           # Every payload sets allowed_mentions to nothing, so names like "@everyone" in PR data
           # never ping anyone.
           # Prints the response body, even on failure. A 429 means Discord did nothing, so it is always
-          # safe to retry. Returns 29 if still limited or if Discord refused the request, since neither
+          # safe to retry. Returns 29 if still limited, refused or never connected, since none of these
           # can have created anything.
           discord() {
-            local method="$1" url="$2" payload="${3:-}" attempt out code delay
+            local method="$1" url="$2" payload="${3:-}" attempt out code delay rc
             for attempt in 1 2 3 4; do
               if out=$(curl -sS --fail-with-body -X "$method" \
                 -H "Content-Type: application/json" \
@@ -144,7 +144,11 @@ jobs:
                 "$url" --max-time 15 -w '\n%{http_code} %header{retry-after}'); then
                 printf '%s\n' "${out%$'\n'*}"
                 return 0
+              else
+                rc=$?
               fi
+              # curl could not look up (6) or connect to (7) Discord, so it sent nothing.
+              if (( rc == 6 || rc == 7 )); then return 29; fi
               read -r code delay <<<"${out##*$'\n'}" || true
               case "$code" in
                 429) ;;
@@ -226,7 +230,7 @@ jobs:
 
             RESPONSE=$(discord POST "${WEBHOOK_URL}?wait=true" "$PAYLOAD") || {
               rc=$?
-              # Rate limited or refused means no thread exists, so let the next run try again.
+              # Rate limited, refused or never connected means no thread exists, so let the next run try again.
               if [[ "$rc" == 29 ]]; then
                 gh api -X DELETE "repos/$GH_REPO/issues/comments/$comment_id" >/dev/null
               fi
