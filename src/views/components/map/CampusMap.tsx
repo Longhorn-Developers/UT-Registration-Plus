@@ -154,13 +154,11 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
             const currentCourse = sortedCourses[i];
             const nextCourse = sortedCourses[i + 1];
 
-            const start = resolveCourseBuilding(currentCourse?.location?.building);
-            const end = resolveCourseBuilding(nextCourse?.location?.building);
-
-            if (currentCourse && nextCourse && start && end) {
+            if (currentCourse?.location?.building && nextCourse?.location?.building) {
                 paths.push({
-                    start,
-                    end,
+                    // null when the building isn't on the map
+                    start: resolveCourseBuilding(currentCourse.location.building),
+                    end: resolveCourseBuilding(nextCourse.location.building),
                     startTime: currentCourse.normalizedEndTime,
                     endTime: nextCourse.normalizedStartTime,
                     colors: currentCourse.colors,
@@ -183,6 +181,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
         return paths.map(path => ({
             ...path,
             timeBetweenClasses: Math.floor(path.endTime - path.startTime),
+            stats: path.start && path.end ? calcDirectPathStats({ startId: path.start, endId: path.end }) : null,
         }));
     }, [selectedDay, processedCourses, getDailyPaths]);
 
@@ -196,8 +195,8 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
 
         // Add buildings in the daily paths
         relevantPaths?.forEach(path => {
-            result.add(path.start);
-            result.add(path.end);
+            if (path.start) result.add(path.start);
+            if (path.end) result.add(path.end);
         });
 
         return result;
@@ -661,7 +660,9 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                     {/* Render daily schedule paths */}
                     {relevantPaths.map(
                         (path, index) =>
-                            shouldShowPath(index) && (
+                            shouldShowPath(index) &&
+                            path.start &&
+                            path.end && (
                                 <g
                                     key={`${path.start}-${path.end}-${
                                         // biome-ignore lint/suspicious/noArrayIndexKey: TODO:
@@ -749,29 +750,18 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                             <p className='text-xs text-gray-600'>
                                 Total time:{' '}
                                 {relevantPaths.reduce(
-                                    (total, path) =>
-                                        total +
-                                        (calcDirectPathStats({
-                                            startId: path.start,
-                                            endId: path.end,
-                                        })?.walkingTimeMinutes || 0),
+                                    (total, path) => total + (path.stats?.walkingTimeMinutes || 0),
                                     0
                                 )}{' '}
                                 min
                             </p>
                             <p className='text-xs text-gray-600'>
                                 Total distance:{' '}
-                                {relevantPaths.reduce(
-                                    (total, path) =>
-                                        total +
-                                        (calcDirectPathStats({
-                                            startId: path.start,
-                                            endId: path.end,
-                                        })?.distanceInFeet || 0),
-                                    0
-                                )}{' '}
-                                ft
+                                {relevantPaths.reduce((total, path) => total + (path.stats?.distanceInFeet || 0), 0)} ft
                             </p>
+                            {relevantPaths.some(path => !path.stats) && (
+                                <p className='text-xs text-gray-600'>Totals skip walks not on the map</p>
+                            )}
                         </div>
                         <div className='space-y-4'>
                             {relevantPaths.map((path, index) => (
@@ -793,21 +783,9 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                                 >
                                     <p className='ml-2'>{path.startCourseName}</p>
                                     <p className='ml-2'>
-                                        (
-                                        {
-                                            calcDirectPathStats({
-                                                startId: path.start,
-                                                endId: path.end,
-                                            })?.walkingTimeMinutes
-                                        }{' '}
-                                        min,{' '}
-                                        {
-                                            calcDirectPathStats({
-                                                startId: path.start,
-                                                endId: path.end,
-                                            })?.distanceInFeet
-                                        }{' '}
-                                        ft)
+                                        {path.stats
+                                            ? `(${path.stats.walkingTimeMinutes} min, ${path.stats.distanceInFeet} ft)`
+                                            : '(not on map)'}
                                         {' - '}
                                         {path.timeBetweenClasses} min transition
                                         {path.timeBetweenClasses < 15 && ' ⚠️'}
