@@ -123,6 +123,8 @@ jobs:
             fi
             if [[ "$bodies" == *"$PENDING_MARKER"* ]]; then
               echo "::warning::Thread creation for PR #$PR_NUMBER needs manual verification. If Discord has no thread, delete the pending bot comment and run opened again."
+              # Fail the scheduled run, because only a person can resolve this.
+              [[ "$ACTION" != "reconcile" ]] || exit 1
               exit 0
             fi
             return 1
@@ -130,15 +132,15 @@ jobs:
 
           # Every payload sets allowed_mentions to nothing, so names like "@everyone" in PR data
           # never ping anyone.
-          # A 429 means Discord did nothing, so it is always safe to retry. Returns 29 if still limited
-          # or if Discord refused the request, since neither can have created anything.
+          # Prints the response body, even on failure. A 429 means Discord did nothing, so it is always
+          # safe to retry. Returns 29 if still limited or if Discord refused the request, since neither
+          # can have created anything.
           discord() {
-            local method="$1" url="$2" payload="$3" attempt out code delay
+            local method="$1" url="$2" payload="${3:-}" attempt out code delay
             for attempt in 1 2 3 4; do
-              # A timeout is not retried, because Discord may have already handled the request.
-              if out=$(curl -sS -f -X "$method" \
+              if out=$(curl -sS --fail-with-body -X "$method" \
                 -H "Content-Type: application/json" \
-                -d "$payload" \
+                ${payload:+-d "$payload"} \
                 "$url" --max-time 15 -w '\n%{http_code} %header{retry-after}'); then
                 printf '%s\n' "${out%$'\n'*}"
                 return 0
@@ -146,8 +148,9 @@ jobs:
               read -r code delay <<<"${out##*$'\n'}" || true
               case "$code" in
                 429) ;;
-                400|401|403|404) return 29 ;;
-                *) return 22 ;;
+                400|401|403|404) printf '%s\n' "${out%$'\n'*}"; return 29 ;;
+                # Never repeat a POST after a timeout or server error, because Discord may have handled it.
+                *) [[ "$method" != POST ]] || return 22 ;;
               esac
               [[ "$delay" =~ ^[0-9]+$ ]] || delay=5
               if (( attempt == 4 || delay > 60 )); then return 29; fi
@@ -160,12 +163,6 @@ jobs:
           load_pr() {
             local pr_json labels state
             pr_json=$(gh api "repos/${GH_REPO}/pulls/${PR_NUMBER}")
-            if [[ "$ACTION" == "backfill" ]] && ! jq -e '
-              .state == "open" and .merged == false and .user.login != null and .user.login != "dependabot[bot]"
-            ' <<<"$pr_json" >/dev/null; then
-              echo "::notice::PR #$PR_NUMBER is no longer eligible for thread creation."
-              exit 0
-            fi
             PR_TITLE=$(jq -r '.title' <<<"$pr_json")
             PR_URL=$(jq -r '.html_url' <<<"$pr_json")
             PR_MERGED=$(jq -r '.merged' <<<"$pr_json")
@@ -188,10 +185,7 @@ jobs:
             fi
           }
 
-          # A live run may have created the thread while the scheduled job waited for the lock.
-          if find_marker && [[ "$ACTION" == "backfill" ]]; then
-            exit 0
-          fi
+          find_marker || true
           load_pr
           FULL_NAME=$(gh api "users/${GH_USER}" --jq '.name // empty')
           if [ -z "$FULL_NAME" ]; then
@@ -204,7 +198,8 @@ jobs:
           # Never wait for another run under the per-PR lock. If a label
           # arrives first, opened will create the thread using current state.
           if [[ -z "$THREAD_ID" ]]; then
-            if [[ "$ACTION" != "opened" && "$ACTION" != "backfill" ]]; then
+            # The scheduled job only creates threads for open PRs.
+            if [[ "$ACTION" != "opened" && ! ("$ACTION" == "reconcile" && "$STATUS_LINE" == "Status: OPEN"*) ]]; then
               echo "::notice::No thread for PR #$PR_NUMBER. Backfill with opened if needed."
               exit 0
             fi
@@ -252,6 +247,22 @@ jobs:
             exit 0
           fi
 
+          MESSAGE_URL="${WEBHOOK_URL}/messages/${MESSAGE_ID}?thread_id=${THREAD_ID}"
+          if [[ "$ACTION" == "reconcile" ]]; then
+            RESPONSE=$(discord GET "$MESSAGE_URL") || {
+              # 10003 and 10008 mean someone deleted the thread or message.
+              jq -e '.code == 10003 or .code == 10008' <<<"$RESPONSE" >/dev/null || exit 1
+              echo "::warning::Discord message missing for PR #$PR_NUMBER"
+              exit 0
+            }
+            CURRENT=$(jq -r '.content' <<<"$RESPONSE")
+            if [[ "${CURRENT##*$'\n'}" != "$PR_URL" ]]; then
+              echo "::error::Discord message does not link to PR #$PR_NUMBER"
+              exit 1
+            fi
+            [[ "$CURRENT" != "$POST_CONTENT" ]] || exit 0
+          fi
+
           REPLY_TEXT=""
           case "$ACTION" in
             closed)
@@ -280,145 +291,49 @@ jobs:
               ;;
           esac
 
+          reply() {
+            local payload
+            payload=$(jq -n --arg content "$1" '{content: $content, allowed_mentions: {parse: []}}')
+            discord POST "${WEBHOOK_URL}?thread_id=${THREAD_ID}&wait=true" "$payload" >/dev/null
+          }
+
           # Sending the event reply first reopens an archived thread before the status edit.
           if [ -n "$REPLY_TEXT" ]; then
-            REPLY_PAYLOAD=$(jq -n --arg content "$REPLY_TEXT" '{content: $content, allowed_mentions: {parse: []}}')
-            discord POST "${WEBHOOK_URL}?thread_id=${THREAD_ID}&wait=true" "$REPLY_PAYLOAD" >/dev/null
+            reply "$REPLY_TEXT"
           fi
 
           EDIT_PAYLOAD=$(jq -n --arg content "$POST_CONTENT" '{content: $content, allowed_mentions: {parse: []}}')
-          discord PATCH "${WEBHOOK_URL}/messages/${MESSAGE_ID}?thread_id=${THREAD_ID}" "$EDIT_PAYLOAD" >/dev/null
+          RESPONSE=$(discord PATCH "$MESSAGE_URL" "$EDIT_PAYLOAD") || {
+            # 50083 means the thread is archived. Without an event reply, post one to reopen it.
+            jq -e '.code == 50083' <<<"$RESPONSE" >/dev/null || exit 1
+            reply "Refreshing PR status from GitHub."
+            discord PATCH "$MESSAGE_URL" "$EDIT_PAYLOAD" >/dev/null
+          }
+  # Every 12 hours, repair open PRs and PRs closed in the last 72 hours.
   discover:
     if: >-
       github.event_name == 'schedule' && github.repository == 'Longhorn-Developers/UT-Registration-Plus' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
-      contents: read
       pull-requests: read
     outputs:
       numbers: ${{ steps.discover.outputs.numbers }}
-      attempt: ${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          sparse-checkout: scripts/discord
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
       - id: discover
+        name: Find open and recently closed PRs
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/discord/reconcileDiscordPr.ts discover
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          since=$(date -u -d '72 hours ago' +%FT%TZ)
+          numbers=$(gh api --paginate "repos/$GH_REPO/pulls?state=all&per_page=100" --jq "
+            .[] | select(.user.login != \"dependabot[bot]\" and (.state == \"open\" or .closed_at >= \"$since\")) | .number
+          " | jq -sc .)
+          echo "numbers=$numbers" >> "$GITHUB_OUTPUT"
   reconcile:
     needs: discover
     if: needs.discover.outputs.numbers != '[]'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        number: ${{ fromJSON(needs.discover.outputs.numbers) }}
-    # Share the live sync lock. Read current state only once this job starts.
-    concurrency: &pr_lock
-      group: discord-pr-${{ matrix.number }}
-      queue: max
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          sparse-checkout: scripts/discord
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - name: Reconcile existing Discord message
-        env:
-          GH_TOKEN: ${{ github.token }}
-          WEBHOOK_URL: ${{ secrets.DISCORD_PR_CHANNEL_WEBHOOK_URL }}
-          PR_NUMBER: ${{ matrix.number }}
-        run: node scripts/discord/reconcileDiscordPr.ts reconcile
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: result-${{ github.run_attempt }}-${{ matrix.number }}
-          path: result.txt
-          retention-days: 1
-          if-no-files-found: error
-  summarize:
-    needs: [discover, reconcile]
-    if: always() && needs.discover.result == 'success'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-    outputs:
-      backfill: ${{ steps.results.outputs.backfill }}
-    steps:
-      - id: results
-        name: Count completed checks and missing results
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUMBERS: ${{ needs.discover.outputs.numbers }}
-          FIRST_ATTEMPT: ${{ needs.discover.outputs.attempt }}
-        run: |
-          set -euo pipefail
-          checked=$(jq length <<<"$NUMBERS")
-          corrected=0
-          skipped=0
-          stuck=0
-          missing_markers=()
-          backfill=()
-          if (( checked )); then
-            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p "result-*" || echo "::warning::Could not download all results"
-            for number in $(jq -r '.[]' <<<"$NUMBERS"); do
-              # "Re-run failed jobs" keeps earlier passes, so use the newest result since discovery ran.
-              for (( attempt = GITHUB_RUN_ATTEMPT; attempt >= FIRST_ATTEMPT; attempt-- )); do
-                file="result-$attempt-$number/result.txt"
-                [[ ! -f "$file" ]] || break
-              done
-              [[ -f "$file" ]] || continue
-              case "$(<"$file")" in
-                corrected) corrected=$((corrected + 1)); continue ;;
-                skipped) skipped=$((skipped + 1)); continue ;;
-                missing-open) backfill+=("$number"); reason="automatic creation requested" ;;
-                missing-marker) reason="closed or merged, manual backfill only" ;;
-                pending)
-                  stuck=$((stuck + 1))
-                  reason="incomplete creation, check Discord before retrying"
-                  echo "::warning::PR #$number has a stuck Discord thread. Check Discord, then fix or delete the pending bot comment."
-                  ;;
-                *) continue ;;
-              esac
-              missing_markers+=("- [#$number]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$number) ($reason)")
-              skipped=$((skipped + 1))
-            done
-          fi
-          # Pass only PR numbers from discovery, never artifact contents.
-          echo "backfill=$(printf '%s\n' "${backfill[@]}" | jq -sc '.')" >> "$GITHUB_OUTPUT"
-          failed=$((checked - corrected - skipped))
-          echo "Discord PRs: $checked checked, $corrected corrected, $skipped skipped, $failed failed." >> "$GITHUB_STEP_SUMMARY"
-          if (( ${#missing_markers[@]} )); then
-            {
-              echo
-              echo "### PRs missing a Discord thread marker"
-              echo
-              printf '%s\n' "${missing_markers[@]}"
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-          # Fail on stuck PRs too, because only a person can resolve them.
-          exit "$((failed > 0 || stuck > 0))"
-  backfill:
-    needs: summarize
-    if: |-
-      !cancelled() && github.event_name == 'schedule' &&
-      github.repository == 'Longhorn-Developers/UT-Registration-Plus' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      needs.summarize.outputs.backfill != '' && needs.summarize.outputs.backfill != '[]'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -426,15 +341,18 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        number: ${{ fromJSON(needs.summarize.outputs.backfill) }}
-    concurrency: *pr_lock
+        number: ${{ fromJSON(needs.discover.outputs.numbers) }}
+    # Share the live sync lock, so each job reads current state only once it starts.
+    concurrency:
+      group: discord-pr-${{ matrix.number }}
+      queue: max
     env: *forum_tags
     steps:
-      - name: Create missing Discord thread for open PR
+      - name: Correct the status or create a missing thread
         env:
           WEBHOOK_URL: ${{ secrets.DISCORD_PR_CHANNEL_WEBHOOK_URL }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ matrix.number }}
-          ACTION: backfill
+          ACTION: reconcile
         run: *sync_discord
