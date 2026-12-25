@@ -122,7 +122,7 @@ jobs:
               return 0
             fi
             if [[ "$bodies" == *"$PENDING_MARKER"* ]]; then
-              echo "::warning::Thread creation for PR #$PR_NUMBER needs manual verification. If Discord has no thread, delete the pending bot comment and run opened again."
+              echo "::warning::Thread creation for PR #$PR_NUMBER needs manual verification. If Discord has no thread, delete the pending bot comment and run opened again. If it has one, edit that comment and replace the word pending in the marker with THREAD_ID:MESSAGE_ID."
               # Fail the scheduled run, because only a person can resolve this.
               [[ "$ACTION" != "reconcile" ]] || exit 1
               exit 0
