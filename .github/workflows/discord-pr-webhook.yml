@@ -128,7 +128,7 @@ jobs:
             curl -sS -f -X "$method" \
               -H "Content-Type: application/json" \
               -d "$payload" \
-              "$url"
+              "$url" --max-time 15
           }
 
           # Read PR state fresh from the API, not the event payload, so each run posts current data
