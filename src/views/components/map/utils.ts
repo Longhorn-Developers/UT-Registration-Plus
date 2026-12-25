@@ -2,6 +2,12 @@ import { graphNodes } from './graphNodes';
 import type { Graph, MapNode, NodeCoordinates, NodeId } from './types';
 import { isValidNode, NEIGHBOR_DISTANCE_THRESHOLD } from './types';
 
+/**
+ * Finds the campus map node for a course's building code.
+ *
+ * @param building - The building code from the course's location, such as "GDC".
+ * @returns The ID of the building's map node, or null if the building is missing or not on the map.
+ */
 export const resolveCourseBuilding = (building?: string): NodeId | null => {
     const id = building?.trim().toUpperCase();
     return id && graphNodes[id]?.type === 'building' ? id : null;
