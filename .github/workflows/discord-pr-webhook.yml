@@ -1,18 +1,16 @@
 name: Sync PR to Discord Forum (Webhook)
 # Opens a Discord forum thread for each new PR and keeps its status (open, merged, closed, blocked,
-# stale) up to date. The thread and message IDs live in a github-actions[bot] comment on the PR, so
-# PR authors can't edit or forge them. This runs with a write token and the webhook secret, so never
-# check out or run PR code here, and pass PR-controlled values through env instead of writing them
-# into a script. GitHub only reads this file from the default branch, so edits take effect once
-# merged to main. Use the manual trigger to backfill PRs opened before this existed.
+# stale) up to date. The thread and message IDs live in a github-actions[bot] comment on the PR.
+# This workflow runs after Discord PR Event completes and verifies the event against GitHub's API
+# before granting write access and using the webhook secret. Never check out or run contributor
+# code here. Automatic synchronization uses the workflow from the default branch.
+# Use the manual trigger to backfill existing PRs.
 on:
-  pull_request_target:
-    types:
-      - opened
-      - reopened
-      - closed
-      - labeled
-      - unlabeled
+  schedule:
+    - cron: '17 */12 * * *'
+  workflow_run:
+    workflows: [Discord PR Event]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -34,26 +32,66 @@ on:
         description: "Label name (if simulating labeled/unlabeled)"
         required: false
         type: string
-permissions:
-  pull-requests: write
-env:
-  TAG_REPO: "1299960400053276712"
-  TAG_OPEN: "1340255735321464914"
+permissions: {}
 jobs:
-  discord-pr-sync:
-    if: github.repository == 'Longhorn-Developers/UT-Registration-Plus' && github.actor != 'dependabot[bot]'
+  verify:
+    if: |-
+      github.repository == 'Longhorn-Developers/UT-Registration-Plus' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.path == '.github/workflows/discord-pr-event.yml'))
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.event.outputs.number }}
+      action: ${{ steps.event.outputs.action }}
+      label: ${{ steps.event.outputs.label }}
+    steps:
+      # github.sha is the trusted default-branch revision, never the triggering PR head.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/discord
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - id: event
+        name: Verify PR and event against GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/discord/verifyDiscordPr.ts
+  discord-pr-sync:
+    needs: verify
+    if: needs.verify.outputs.number != ''
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    # Serialize marker lookup and creation across automatic and manual runs.
+    concurrency:
+      group: discord-pr-${{ needs.verify.outputs.number }}
+      queue: max
+    env: &forum_tags
+      TAG_REPO: "1299960400053276712"
+      TAG_OPEN: "1340255735321464914"
     steps:
       - name: Sync Discord forum post
         env:
           WEBHOOK_URL: ${{ secrets.DISCORD_PR_CHANNEL_WEBHOOK_URL }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
-          ACTION: ${{ github.event.action || inputs.action }}
-          LABEL_NAME: ${{ github.event.label.name || inputs.label_name }}
-          ACTOR: ${{ github.actor }}
-        run: |
+          PR_NUMBER: ${{ needs.verify.outputs.number }}
+          ACTION: ${{ needs.verify.outputs.action }}
+          LABEL_NAME: ${{ needs.verify.outputs.label }}
+          ACTOR: ${{ github.event.workflow_run.actor.login || github.actor }}
+        run: &sync_discord |
           set -euo pipefail
 
           if [ -z "$WEBHOOK_URL" ]; then
@@ -61,11 +99,12 @@ jobs:
             exit 0
           fi
           if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
-            echo "::error::Invalid PR number: $PR_NUMBER"
+            echo "::error::Invalid PR number"
             exit 1
           fi
 
           MARKER_RE='<!-- discord-pr-sync:([0-9]+):([0-9]+) -->'
+          PENDING_MARKER="<!-- discord-pr-sync:pending -->"
           THREAD_ID=""
           MESSAGE_ID=""
 
@@ -82,17 +121,45 @@ jobs:
               MESSAGE_ID="${BASH_REMATCH[2]}"
               return 0
             fi
+            if [[ "$bodies" == *"$PENDING_MARKER"* ]]; then
+              echo "::warning::Thread creation for PR #$PR_NUMBER needs manual verification. If Discord has no thread, delete the pending bot comment and run opened again. If it has one, edit that comment and replace the word pending in the marker with THREAD_ID:MESSAGE_ID."
+              # Fail the scheduled run, because only a person can resolve this.
+              [[ "$ACTION" != "reconcile" ]] || exit 1
+              exit 0
+            fi
             return 1
           }
 
           # Every payload sets allowed_mentions to nothing, so names like "@everyone" in PR data
           # never ping anyone.
+          # Prints the response body, even on failure. A 429 means Discord did nothing, so it is always
+          # safe to retry. Returns 29 if still limited, refused or never connected, since none of these
+          # can have created anything.
           discord() {
-            local method="$1" url="$2" payload="$3"
-            curl -sS -f -X "$method" \
-              -H "Content-Type: application/json" \
-              -d "$payload" \
-              "$url"
+            local method="$1" url="$2" payload="${3:-}" attempt out code delay rc
+            for attempt in 1 2 3 4; do
+              if out=$(curl -sS --fail-with-body -X "$method" \
+                -H "Content-Type: application/json" \
+                ${payload:+-d "$payload"} \
+                "$url" --max-time 15 -w '\n%{http_code} %header{retry-after}'); then
+                printf '%s\n' "${out%$'\n'*}"
+                return 0
+              else
+                rc=$?
+              fi
+              # curl could not look up (6) or connect to (7) Discord, so it sent nothing.
+              if (( rc == 6 || rc == 7 )); then return 29; fi
+              read -r code delay <<<"${out##*$'\n'}" || true
+              case "$code" in
+                429) ;;
+                400|401|403|404) printf '%s\n' "${out%$'\n'*}"; return 29 ;;
+                # Never repeat a POST after a timeout or server error, because Discord may have handled it.
+                *) [[ "$method" != POST ]] || return 22 ;;
+              esac
+              [[ "$delay" =~ ^[0-9]+$ ]] || delay=5
+              if (( attempt == 4 || delay > 60 )); then return 29; fi
+              sleep "$((delay + 1))"
+            done
           }
 
           # Read PR state fresh from the API, not the event payload, so each run posts current data
@@ -102,7 +169,6 @@ jobs:
             pr_json=$(gh api "repos/${GH_REPO}/pulls/${PR_NUMBER}")
             PR_TITLE=$(jq -r '.title' <<<"$pr_json")
             PR_URL=$(jq -r '.html_url' <<<"$pr_json")
-            PR_CREATED=$(jq -r '.created_at' <<<"$pr_json")
             PR_MERGED=$(jq -r '.merged' <<<"$pr_json")
             GH_USER=$(jq -r '.user.login' <<<"$pr_json")
             state=$(jq -r '.state' <<<"$pr_json")
@@ -123,6 +189,7 @@ jobs:
             fi
           }
 
+          find_marker || true
           load_pr
           FULL_NAME=$(gh api "users/${GH_USER}" --jq '.name // empty')
           if [ -z "$FULL_NAME" ]; then
@@ -131,13 +198,15 @@ jobs:
             AUTHOR_LINE="Author: $FULL_NAME ($GH_USER)"
           fi
 
-          if [ "$ACTION" == "opened" ]; then
-            POST_CONTENT="$AUTHOR_LINE"$'\n'"$STATUS_LINE"$'\n'"$PR_URL"
-            if find_marker; then
-              echo "::notice::PR #$PR_NUMBER already has Discord thread $THREAD_ID, skipping"
+          POST_CONTENT="$AUTHOR_LINE"$'\n'"$STATUS_LINE"$'\n'"$PR_URL"
+          # Never wait for another run under the per-PR lock. If a label
+          # arrives first, opened will create the thread using current state.
+          if [[ -z "$THREAD_ID" ]]; then
+            # The scheduled job only creates threads for open PRs.
+            if [[ "$ACTION" != "opened" && ! ("$ACTION" == "reconcile" && "$STATUS_LINE" == "Status: OPEN"*) ]]; then
+              echo "::notice::No thread for PR #$PR_NUMBER. Backfill with opened if needed."
               exit 0
             fi
-
             # Discord rejects thread names over 100 characters, so shorten the title to fit.
             PAYLOAD=$(jq -n \
               --arg title "$PR_TITLE" \
@@ -153,10 +222,23 @@ jobs:
                   allowed_mentions: {parse: []}
                 }')
 
-            RESPONSE=$(discord POST "${WEBHOOK_URL}?wait=true" "$PAYLOAD")
+            # Reserve the marker before the non-idempotent POST. If the result is unclear,
+            # leave it for review so the scheduled job never creates a second thread.
+            pending_body="$PENDING_MARKER"$'\n'"Creating the Discord thread for this PR. [Workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            comment_id=$(gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" -f body="$pending_body" --jq '.id')
+            [[ "$comment_id" =~ ^[0-9]+$ ]] || exit 1
+
+            RESPONSE=$(discord POST "${WEBHOOK_URL}?wait=true" "$PAYLOAD") || {
+              rc=$?
+              # Rate limited, refused or never connected means no thread exists, so let the next run try again.
+              if [[ "$rc" == 29 ]]; then
+                gh api -X DELETE "repos/$GH_REPO/issues/comments/$comment_id" >/dev/null
+              fi
+              exit "$rc"
+            }
             THREAD_ID=$(jq -r '.channel_id // empty' <<<"$RESPONSE")
             MESSAGE_ID=$(jq -r '.id // empty' <<<"$RESPONSE")
-            if [ -z "$THREAD_ID" ] || [ -z "$MESSAGE_ID" ]; then
+            if ! [[ "$THREAD_ID" =~ ^[0-9]+$ && "$MESSAGE_ID" =~ ^[0-9]+$ ]]; then
               echo "::error::Discord response had no thread or message ID"
               exit 1
             fi
@@ -164,37 +246,28 @@ jobs:
             THREAD_URL="https://discord.com/channels/743636346727301172/${THREAD_ID}"
             COMMENT_BODY="<!-- discord-pr-sync:${THREAD_ID}:${MESSAGE_ID} -->"$'\n'
             COMMENT_BODY+="This PR has a [thread](${THREAD_URL}) in the [Longhorn Developers Discord](https://discord.gg/7pQDBGdmb7). Status changes are posted there automatically."
-            gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" -f body="$COMMENT_BODY" >/dev/null
+            echo "Discord thread for [#$PR_NUMBER]($PR_URL) created: [thread]($THREAD_URL), message $MESSAGE_ID." >> "$GITHUB_STEP_SUMMARY"
+            gh api -X PATCH "repos/$GH_REPO/issues/comments/$comment_id" -f body="$COMMENT_BODY" >/dev/null
             exit 0
           fi
 
-          # Events fired right after a PR opens (like labels) can run before the thread exists, so
-          # wait for it on new PRs. Older PRs without a marker were never synced, so skip them.
-          if ! find_marker; then
-            AGE=$(($(date +%s) - $(date -d "$PR_CREATED" +%s)))
-            if [ "$AGE" -gt 600 ]; then
-              echo "::notice::PR #$PR_NUMBER has no Discord thread, skipping"
+          MESSAGE_URL="${WEBHOOK_URL}/messages/${MESSAGE_ID}?thread_id=${THREAD_ID}"
+          if [[ "$ACTION" == "reconcile" ]]; then
+            RESPONSE=$(discord GET "$MESSAGE_URL") || {
+              # 10003 and 10008 mean someone deleted the thread or message.
+              jq -e '.code == 10003 or .code == 10008' <<<"$RESPONSE" >/dev/null || exit 1
+              echo "::warning::Discord message missing for PR #$PR_NUMBER"
               exit 0
+            }
+            CURRENT=$(jq -r '.content' <<<"$RESPONSE")
+            if [[ "${CURRENT##*$'\n'}" != "$PR_URL" ]]; then
+              echo "::error::Discord message does not link to PR #$PR_NUMBER"
+              exit 1
             fi
-            for _ in $(seq 12); do
-              sleep 10
-              if find_marker; then
-                break
-              fi
-            done
-            if [ -z "$THREAD_ID" ]; then
-              echo "::notice::No Discord thread appeared for PR #$PR_NUMBER, skipping"
-              exit 0
-            fi
-            load_pr
+            [[ "$CURRENT" != "$POST_CONTENT" ]] || exit 0
           fi
 
-          POST_CONTENT="$AUTHOR_LINE"$'\n'"$STATUS_LINE"$'\n'"$PR_URL"
-          EDIT_PAYLOAD=$(jq -n --arg content "$POST_CONTENT" '{content: $content, allowed_mentions: {parse: []}}')
-          discord PATCH "${WEBHOOK_URL}/messages/${MESSAGE_ID}?thread_id=${THREAD_ID}" "$EDIT_PAYLOAD" >/dev/null
-
           REPLY_TEXT=""
-          LABEL_LOWER=$(tr '[:upper:]' '[:lower:]' <<<"$LABEL_NAME")
           case "$ACTION" in
             closed)
               if [ "$PR_MERGED" == "true" ]; then
@@ -207,22 +280,83 @@ jobs:
               REPLY_TEXT="Reopened by \`$ACTOR\`"
               ;;
             labeled)
-              if [ "$LABEL_LOWER" == "blocked" ]; then
+              if [ "$LABEL_NAME" == "blocked" ]; then
                 REPLY_TEXT="Marked as blocked by \`$ACTOR\`"
-              elif [ "$LABEL_LOWER" == "stale" ]; then
+              elif [ "$LABEL_NAME" == "stale" ]; then
                 REPLY_TEXT="Marked as stale"
               fi
               ;;
             unlabeled)
-              if [ "$LABEL_LOWER" == "blocked" ]; then
+              if [ "$LABEL_NAME" == "blocked" ]; then
                 REPLY_TEXT="Unmarked as blocked by \`$ACTOR\`"
-              elif [ "$LABEL_LOWER" == "stale" ]; then
+              elif [ "$LABEL_NAME" == "stale" ]; then
                 REPLY_TEXT="Unmarked as stale"
               fi
               ;;
           esac
 
+          reply() {
+            local payload
+            payload=$(jq -n --arg content "$1" '{content: $content, allowed_mentions: {parse: []}}')
+            discord POST "${WEBHOOK_URL}?thread_id=${THREAD_ID}&wait=true" "$payload" >/dev/null
+          }
+
+          # Sending the event reply first reopens an archived thread before the status edit.
           if [ -n "$REPLY_TEXT" ]; then
-            REPLY_PAYLOAD=$(jq -n --arg content "$REPLY_TEXT" '{content: $content, allowed_mentions: {parse: []}}')
-            discord POST "${WEBHOOK_URL}?thread_id=${THREAD_ID}" "$REPLY_PAYLOAD" >/dev/null
+            reply "$REPLY_TEXT"
           fi
+
+          EDIT_PAYLOAD=$(jq -n --arg content "$POST_CONTENT" '{content: $content, allowed_mentions: {parse: []}}')
+          RESPONSE=$(discord PATCH "$MESSAGE_URL" "$EDIT_PAYLOAD") || {
+            # 50083 means the thread is archived. Without an event reply, post one to reopen it.
+            jq -e '.code == 50083' <<<"$RESPONSE" >/dev/null || exit 1
+            reply "Refreshing PR status from GitHub."
+            discord PATCH "$MESSAGE_URL" "$EDIT_PAYLOAD" >/dev/null
+          }
+  # Every 12 hours, repair open PRs and PRs closed in the last 72 hours.
+  discover:
+    if: >-
+      github.event_name == 'schedule' && github.repository == 'Longhorn-Developers/UT-Registration-Plus' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      numbers: ${{ steps.discover.outputs.numbers }}
+    steps:
+      - id: discover
+        name: Find open and recently closed PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          since=$(date -u -d '72 hours ago' +%FT%TZ)
+          numbers=$(gh api --paginate "repos/$GH_REPO/pulls?state=all&per_page=100" --jq "
+            .[] | select(.user.login != \"dependabot[bot]\" and (.state == \"open\" or .closed_at >= \"$since\")) | .number
+          " | jq -sc .)
+          echo "numbers=$numbers" >> "$GITHUB_OUTPUT"
+  reconcile:
+    needs: discover
+    if: needs.discover.outputs.numbers != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        number: ${{ fromJSON(needs.discover.outputs.numbers) }}
+    # Share the live sync lock, so each job reads current state only once it starts.
+    concurrency:
+      group: discord-pr-${{ matrix.number }}
+      queue: max
+    env: *forum_tags
+    steps:
+      - name: Correct the status or create a missing thread
+        env:
+          WEBHOOK_URL: ${{ secrets.DISCORD_PR_CHANNEL_WEBHOOK_URL }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ matrix.number }}
+          ACTION: reconcile
+        run: *sync_discord
