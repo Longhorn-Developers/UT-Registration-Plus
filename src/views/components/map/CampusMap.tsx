@@ -185,7 +185,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
             let showWarning = timeBetweenClasses <= 15;
             if (pathStats) showWarning = timeBetweenClasses <= pathStats.walkingTimeMinutes;
 
-            return { ...path, timeBetweenClasses, showWarning };
+            return { ...path, pathStats, timeBetweenClasses, showWarning };
         });
     }, [selectedDay, processedCourses, getDailyPaths]);
 
@@ -752,12 +752,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                             <p className='text-xs text-gray-600'>
                                 Total time:{' '}
                                 {relevantPaths.reduce(
-                                    (total, path) =>
-                                        total +
-                                        (calcDirectPathStats({
-                                            startId: path.start,
-                                            endId: path.end,
-                                        })?.walkingTimeMinutes || 0),
+                                    (total, path) => total + (path.pathStats?.walkingTimeMinutes || 0),
                                     0
                                 )}{' '}
                                 min
@@ -765,12 +760,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                             <p className='text-xs text-gray-600'>
                                 Total distance:{' '}
                                 {relevantPaths.reduce(
-                                    (total, path) =>
-                                        total +
-                                        (calcDirectPathStats({
-                                            startId: path.start,
-                                            endId: path.end,
-                                        })?.distanceInFeet || 0),
+                                    (total, path) => total + (path.pathStats?.distanceInFeet || 0),
                                     0
                                 )}{' '}
                                 ft
@@ -796,21 +786,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                                 >
                                     <p className='ml-2'>{path.startCourseName}</p>
                                     <p className='ml-2'>
-                                        (
-                                        {
-                                            calcDirectPathStats({
-                                                startId: path.start,
-                                                endId: path.end,
-                                            })?.walkingTimeMinutes
-                                        }{' '}
-                                        min,{' '}
-                                        {
-                                            calcDirectPathStats({
-                                                startId: path.start,
-                                                endId: path.end,
-                                            })?.distanceInFeet
-                                        }{' '}
-                                        ft)
+                                        ({path.pathStats?.walkingTimeMinutes} min, {path.pathStats?.distanceInFeet} ft)
                                         {' - '}
                                         {path.timeBetweenClasses} min transition
                                         {path.showWarning && ' ⚠️'}
