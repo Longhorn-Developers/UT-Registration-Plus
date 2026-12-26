@@ -10,7 +10,7 @@ import { calcDirectPathStats, PathStats } from './PathStats';
 import TimeWarningLabel from './TimeWarningLabel';
 import type { DayCode, NodeId, NodeType, ProcessInPersonMeetings } from './types';
 import { DAY_MAPPING } from './types';
-import { getMidpoint } from './utils';
+import { getDismissalTime, getMidpoint } from './utils';
 import ZoomPanControls from './ZoomPanControls';
 
 // Image: 783x753
@@ -46,7 +46,7 @@ type CampusMapProps = {
  * This component renders a map of the campus with interactive features such as:
  * - Selecting buildings to create a path.
  * - Displaying daily paths between sequential classes.
- * - Highlighting paths with less than 15 minutes transition time.
+ * - Highlighting paths where the walk takes at least as long as the transition time.
  * - Zooming and panning the map.
  * - Toggling visibility of different map elements.
  *
@@ -158,7 +158,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                 paths.push({
                     start: currentCourse.location.building,
                     end: nextCourse.location.building,
-                    startTime: currentCourse.normalizedEndTime,
+                    startTime: getDismissalTime(currentCourse.normalizedStartTime, currentCourse.normalizedEndTime),
                     endTime: nextCourse.normalizedStartTime,
                     colors: currentCourse.colors,
                     startCourseName: currentCourse.fullName,
@@ -177,10 +177,16 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
 
         const paths = getDailyPaths(coursesForDay);
 
-        return paths.map(path => ({
-            ...path,
-            timeBetweenClasses: Math.floor(path.endTime - path.startTime),
-        }));
+        return paths.map(path => {
+            const timeBetweenClasses = Math.floor(path.endTime - path.startTime);
+            const pathStats = calcDirectPathStats({ startId: path.start, endId: path.end });
+
+            // Fall back to a 15 minute cutoff if walk time is unknown
+            let showWarning = timeBetweenClasses <= 15;
+            if (pathStats) showWarning = timeBetweenClasses <= pathStats.walkingTimeMinutes;
+
+            return { ...path, pathStats, timeBetweenClasses, showWarning };
+        });
     }, [selectedDay, processedCourses, getDailyPaths]);
 
     // Memoized set of important buildings - buildings in active paths or daily routes
@@ -672,7 +678,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                                         color={path.colors?.primaryColor || '#BF5700'}
                                         className='stroke-4 opacity-50 transition-opacity duration-300 hover:opacity-80'
                                     />
-                                    {path.timeBetweenClasses < 15 &&
+                                    {path.showWarning &&
                                         (() => {
                                             const midpoint = getMidpoint(path.start, path.end);
                                             return midpoint ? (
@@ -746,12 +752,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                             <p className='text-xs text-gray-600'>
                                 Total time:{' '}
                                 {relevantPaths.reduce(
-                                    (total, path) =>
-                                        total +
-                                        (calcDirectPathStats({
-                                            startId: path.start,
-                                            endId: path.end,
-                                        })?.walkingTimeMinutes || 0),
+                                    (total, path) => total + (path.pathStats?.walkingTimeMinutes || 0),
                                     0
                                 )}{' '}
                                 min
@@ -759,12 +760,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                             <p className='text-xs text-gray-600'>
                                 Total distance:{' '}
                                 {relevantPaths.reduce(
-                                    (total, path) =>
-                                        total +
-                                        (calcDirectPathStats({
-                                            startId: path.start,
-                                            endId: path.end,
-                                        })?.distanceInFeet || 0),
+                                    (total, path) => total + (path.pathStats?.distanceInFeet || 0),
                                     0
                                 )}{' '}
                                 ft
@@ -790,24 +786,10 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                                 >
                                     <p className='ml-2'>{path.startCourseName}</p>
                                     <p className='ml-2'>
-                                        (
-                                        {
-                                            calcDirectPathStats({
-                                                startId: path.start,
-                                                endId: path.end,
-                                            })?.walkingTimeMinutes
-                                        }{' '}
-                                        min,{' '}
-                                        {
-                                            calcDirectPathStats({
-                                                startId: path.start,
-                                                endId: path.end,
-                                            })?.distanceInFeet
-                                        }{' '}
-                                        ft)
+                                        ({path.pathStats?.walkingTimeMinutes} min, {path.pathStats?.distanceInFeet} ft)
                                         {' - '}
                                         {path.timeBetweenClasses} min transition
-                                        {path.timeBetweenClasses < 15 && ' ⚠️'}
+                                        {path.showWarning && ' ⚠️'}
                                     </p>
                                     <p className='ml-2'>{path.endCourseName}</p>
                                 </button>

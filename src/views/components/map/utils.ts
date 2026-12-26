@@ -109,3 +109,19 @@ export const getMidpoint = (startId: string, endId: string) => {
         y: (startNode.y + endNode.y) / 2,
     };
 };
+
+/**
+ * Calculates when a class actually lets out, since UT classes end before their listed end time.
+ * Classes up to an hour long end 10 minutes early, and 1.5 hour classes end 15 minutes early.
+ * UT doesn't officially list a time for classes longer than that, so 15 minutes is used as an estimate.
+ *
+ * @param startTime - The listed start time, in minutes since midnight.
+ * @param endTime - The listed end time, in minutes since midnight.
+ * @returns The dismissal time, in minutes since midnight.
+ */
+export const getDismissalTime = (startTime: number, endTime: number): number => {
+    const classLength = endTime - startTime;
+
+    if (classLength <= 60) return endTime - 10;
+    return endTime - 15;
+};
