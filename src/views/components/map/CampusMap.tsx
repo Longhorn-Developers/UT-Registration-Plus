@@ -182,7 +182,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
             const pathStats = calcDirectPathStats({ startId: path.start, endId: path.end });
 
             // Fall back to a 15 minute cutoff if walk time is unknown
-            let showWarning = timeBetweenClasses < 15;
+            let showWarning = timeBetweenClasses <= 15;
             if (pathStats) showWarning = timeBetweenClasses <= pathStats.walkingTimeMinutes;
 
             return { ...path, timeBetweenClasses, showWarning };
