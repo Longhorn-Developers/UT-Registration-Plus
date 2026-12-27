@@ -19,6 +19,8 @@ import styles from './ExtensionRoot.module.scss';
 /** CSS module class that applies the extension's base font, color, and scrollbar resets. */
 export const styleResetClass = styles.extensionRoot;
 
+const THEME_FADE_MS = 600;
+
 const styledShadowRoots = new WeakSet<ShadowRoot>();
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
@@ -38,7 +40,15 @@ export function ensureShadowStyles(shadowRoot: ShadowRoot) {
         return;
     }
 
-    shadowRoot.adoptedStyleSheets = [globalStyleSheet];
+    // Firefox: assigning a content-script array to adoptedStyleSheets fails with
+    // "Accessing from Xray wrapper is not supported" (https://bugzilla.mozilla.org/show_bug.cgi?id=1751346).
+    // Mutating the page's underlying array via wrappedJSObject works in both browsers.
+    const adopted =
+        // biome-ignore lint/suspicious/noExplicitAny: wrappedJSObject is Firefox-only and untyped
+        ((shadowRoot.adoptedStyleSheets as Record<string, any>).wrappedJSObject as CSSStyleSheet[]) ||
+        shadowRoot.adoptedStyleSheets;
+    adopted.length = 0;
+    adopted.push(globalStyleSheet);
     styledShadowRoots.add(shadowRoot);
 }
 
@@ -60,12 +70,25 @@ export default function ShadowRootContainer({
     const [shadowRoot, setShadowRoot] = React.useState<ShadowRoot | null>(null);
     const reducedMotion = OptionsStore.useStore(store => store.enableReducedMotion);
 
+    // Fade into a new theme instead of flashing. Set during render so the transition and the
+    // new colors land in the same commit, which is what lets the browser animate between them.
+    const [shownTheme, setShownTheme] = React.useState(theme);
+    const [fading, setFading] = React.useState(false);
+    if (theme !== shownTheme) {
+        setShownTheme(theme);
+        setFading(!reducedMotion);
+    }
+    React.useEffect(() => {
+        if (!fading) return;
+        const timer = setTimeout(() => setFading(false), THEME_FADE_MS);
+        return () => clearTimeout(timer);
+    }, [fading]);
+
     const setHostRef = React.useCallback(
         (node: HTMLDivElement | null) => {
             assignRef(ref, node);
 
             if (!node) {
-                setShadowRoot(null);
                 return;
             }
 
@@ -78,13 +101,20 @@ export default function ShadowRootContainer({
 
     return (
         <div
-            className={clsx(className, 'shadow-root-container', reducedMotion && 'reduced-motion')}
+            className={clsx(className, styleResetClass, 'shadow-root-container', reducedMotion && 'reduced-motion')}
             {...props}
             ref={setHostRef}
         >
             {shadowRoot &&
                 createPortal(
-                    <div className={clsx(styleResetClass, reducedMotion && styles.reducedMotion)} data-theme={theme}>
+                    <div
+                        className={clsx(
+                            styleResetClass,
+                            reducedMotion && styles.reducedMotion,
+                            fading && styles.themeFade
+                        )}
+                        data-theme={theme}
+                    >
                         {children}
                     </div>,
                     shadowRoot

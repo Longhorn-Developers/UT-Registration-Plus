@@ -1,3 +1,4 @@
+import { Description, Field } from '@headlessui/react';
 import { OptionsStore } from '@shared/storage/OptionsStore';
 import MIMEType from '@shared/types/MIMEType';
 import type { ThemeName } from '@shared/types/Theme';
@@ -8,6 +9,7 @@ import { Button } from '@views/components/common/Button';
 import Divider from '@views/components/common/Divider';
 import SwitchButton from '@views/components/common/SwitchButton';
 import Text from '@views/components/common/Text/Text';
+import { useDiagnosticReporting } from '@views/hooks/useDiagnosticReporting';
 import clsx from 'clsx';
 import type React from 'react';
 import TrashIcon from '~icons/ph/trash';
@@ -57,6 +59,36 @@ function ThemePicker({ theme }: { theme: ThemeName }) {
     );
 }
 
+function DiagnosticReportingSetting() {
+    const { enabled, pending, error, onChange } = useDiagnosticReporting();
+
+    return (
+        <Field className='flex items-center justify-between'>
+            <div className='max-w-xs'>
+                <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
+                    Error and Performance Reporting
+                </Text>
+                <Description as='p' className='text-sm text-content-muted'>
+                    Send error reports, performance data, and related page details to Sentry, which helps improve the
+                    extension.
+                </Description>
+                {error && (
+                    <p role='alert' className='text-sm text-theme-red'>
+                        {error}
+                    </p>
+                )}
+            </div>
+            <SwitchButton
+                isChecked={enabled}
+                onChange={checked => void onChange(checked)}
+                controlled
+                disabled={pending}
+                aria-label='Error and Performance Reporting'
+            />
+        </Field>
+    );
+}
+
 /**
  * Settings section component for advanced settings
  */
@@ -80,12 +112,26 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
             <div className={PREVIEW_SECTION_DIV_CLASSNAME}>
                 <div className='flex items-center justify-between'>
                     <div className='max-w-xs'>
-                        <Text variant='h4' className='text-ut-burntorange font-semibold'>
-                            Enable Course Refresh
+                        <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
+                            Theme
                             <BetaChip />
                         </Text>
                         <p className='text-sm text-content-muted'>
-                            Show a refresh button in the calendar to re-scrape course data from UT&apos;s site.
+                            Try out dark mode and other color themes for the extension.
+                        </p>
+                    </div>
+                    <ThemePicker theme={theme} />
+                </div>
+
+                <Divider size='auto' orientation='horizontal' />
+
+                <div className='flex items-center justify-between'>
+                    <div className='max-w-xs'>
+                        <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
+                            Enable Course Refresh
+                        </Text>
+                        <p className='text-sm text-content-muted'>
+                            Show a refresh button in the calendar to update course info from UT&apos;s site.
                         </p>
                     </div>
                     <SwitchButton
@@ -98,9 +144,8 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
 
                 <div className='flex items-center justify-between'>
                     <div className='max-w-xs'>
-                        <Text variant='h4' className='text-ut-burntorange font-semibold'>
+                        <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
                             Course Status Indicators
-                            <BetaChip />
                         </Text>
                         <p className='text-sm text-content-muted'>
                             Show waitlisted, cancelled, and closed status on courses.
@@ -118,32 +163,7 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
 
                 <div className='flex items-center justify-between'>
                     <div className='max-w-xs'>
-                        <Text variant='h4' className='text-ut-burntorange font-semibold'>
-                            Enable Themes
-                            <BetaChip />
-                        </Text>
-                        <p className='text-sm text-content-muted'>
-                            Try out dark mode and other color themes for the extension.
-                        </p>
-                        {enableThemesBeta && (
-                            <div className='mt-2'>
-                                <ThemePicker theme={theme} />
-                            </div>
-                        )}
-                    </div>
-                    <SwitchButton
-                        isChecked={enableThemesBeta}
-                        onChange={() => {
-                            void OptionsStore.set('enableThemesBeta', !enableThemesBeta);
-                        }}
-                    />
-                </div>
-
-                <Divider size='auto' orientation='horizontal' />
-
-                <div className='flex items-center justify-between'>
-                    <div className='max-w-xs'>
-                        <Text variant='h4' className='text-ut-burntorange font-semibold'>
+                        <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
                             Course Conflict Highlight
                         </Text>
                         <p className='text-sm text-content-muted'>
@@ -162,7 +182,7 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
 
                 <div className='flex items-center justify-between'>
                     <div className='max-w-xs'>
-                        <Text variant='h4' className='text-ut-burntorange font-semibold'>
+                        <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
                             Load Courses Automatically on Scroll
                         </Text>
                         <p className='text-sm text-content-muted'>
@@ -182,7 +202,7 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
 
                 <div className='flex items-center justify-between'>
                     <div className='max-w-xs'>
-                        <Text variant='h4' className='text-ut-burntorange font-semibold'>
+                        <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
                             Always Open Calendar in New Tab
                         </Text>
                         <p className='text-sm text-content-muted'>
@@ -202,7 +222,7 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
 
                 <div className='flex items-center justify-between'>
                     <div className='max-w-xs'>
-                        <Text variant='h4' className='text-ut-burntorange font-semibold'>
+                        <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
                             Allow more than 10 schedules
                         </Text>
                         <p className='text-sm text-content-muted'>
@@ -222,10 +242,10 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
 
                 <div className='flex items-center justify-between'>
                     <div className='max-w-xs'>
-                        <Text variant='h4' className='text-ut-burntorange font-semibold'>
+                        <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
                             Reduced Motion
                         </Text>
-                        <p className='text-sm text-gray-600'>
+                        <p className='text-sm text-content-muted'>
                             Disable animations and transitions for users who prefer reduced motion.
                         </p>
                     </div>
@@ -239,9 +259,13 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
 
                 <Divider size='auto' orientation='horizontal' />
 
+                <DiagnosticReportingSetting />
+
+                <Divider size='auto' orientation='horizontal' />
+
                 <div className='flex items-center justify-between'>
                     <div className='max-w-xs'>
-                        <Text variant='h4' className='text-ut-burntorange font-semibold'>
+                        <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
                             Export Current Schedule
                         </Text>
                         <p className='text-sm text-content-muted'>Backup your active schedule to a portable file</p>
@@ -257,7 +281,7 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
 
                 <div className='flex items-center justify-between'>
                     <div className='max-w-xs'>
-                        <Text variant='h4' className='text-ut-burntorange font-semibold'>
+                        <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
                             Import Schedule
                         </Text>
                         <p className='text-sm text-content-muted'>Import from a schedule file</p>
@@ -276,10 +300,12 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
 
                 <div className='flex items-center justify-between'>
                     <div className='max-w-xs'>
-                        <Text variant='h4' className='text-ut-burntorange font-semibold'>
+                        <Text variant='h4' className='text-ut-burntorange dark:text-content font-semibold'>
                             Reset All Data
                         </Text>
-                        <p className='text-sm text-content-muted'>Erases all schedules and courses you have.</p>
+                        <p className='text-sm text-content-muted'>
+                            Erases all schedules, courses, and custom blocks you have.
+                        </p>
                     </div>
                     <Button variant='outline' color='theme-red' icon={TrashIcon} onClick={handleEraseAll}>
                         Erase All

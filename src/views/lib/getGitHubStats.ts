@@ -13,6 +13,8 @@ const REPO_OWNER = 'Longhorn-Developers';
 const REPO_NAME = 'UT-Registration-Plus';
 const CONTRIBUTORS_API_ROUTE = `/repos/${REPO_OWNER}/${REPO_NAME}/stats/contributors`;
 
+export const BAN_LIST = ['claude', 'dependabot[bot]', 'github-code-quality[bot]'];
+
 export const LONGHORN_DEVELOPERS_ADMINS = [
     {
         name: 'Kamsi Elele',
@@ -22,7 +24,7 @@ export const LONGHORN_DEVELOPERS_ADMINS = [
     {
         name: 'Miles Fritzmather',
         role: ['LHD Software Engineering Director'],
-        githubUsername: 'miles-fritzmather',
+        githubUsername: 'Miles-Fritzmather',
         personalWebsite: 'https://milesfm.me/',
     },
     {
@@ -39,6 +41,11 @@ export const LONGHORN_DEVELOPERS_ADMINS = [
         name: 'Kabir Ramzan',
         role: ['LHD Membership Director'],
         githubUsername: 'CMEONE',
+    },
+    {
+        name: 'Claire Liu',
+        role: ['LHD Communications Director'],
+        githubUsername: '',
     },
 ] as const satisfies TeamMember[];
 
@@ -112,11 +119,6 @@ export const UTRP_TEAM = [
         personalWebsite: 'https://leslielooi.super.site/',
     },
     {
-        name: 'Akshitha Venkataraman',
-        role: ['UX Design Fellow'],
-        githubUsername: '',
-    },
-    {
         name: 'Arun Bagavathiannan',
         role: ['Technical Lead'],
         githubUsername: 'arunbagavathiannan',
@@ -132,9 +134,41 @@ export const UTRP_TEAM = [
         githubUsername: 'songhannahha-hub',
     },
     {
+        name: 'Akshitha Venkataraman',
+        role: ['UX Design Fellow'],
+        githubUsername: '',
+        personalWebsite: 'https://akshithavenkat.com/',
+    },
+    {
+        name: 'Jesse Chen',
+        role: ['UX Design Fellow'],
+        githubUsername: '',
+        personalWebsite: 'https://chenjesse.com/',
+    },
+    {
+        name: 'Saketh Sripada',
+        role: ['Developer Fellow'],
+        githubUsername: 'SakethSripada',
+    },
+    {
+        name: 'Valerius Petrini',
+        role: ['Developer Fellow'],
+        githubUsername: 'Villy-P',
+    },
+    {
+        name: 'Akhil Jarabandi',
+        role: ['Developer Fellow'],
+        githubUsername: 'AkhilJar',
+    },
+    {
+        name: 'Jonathan Phung',
+        role: ['Developer Fellow'],
+        githubUsername: 'jonathanphung',
+    },
+    {
         name: 'Marie Cho',
         role: ['Product Fellow'],
-        githubUsername: 'mariehyc',
+        githubUsername: '',
     },
 ] as const satisfies TeamMember[];
 

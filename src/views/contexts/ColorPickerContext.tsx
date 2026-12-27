@@ -10,9 +10,10 @@ const defaultContext: ColorPickerInterface = {
     setSelectedCourse: () => {},
     isSelectedCourse: () => false,
     isSelectedBlock: () => false,
+    setWallpaper: () => {},
 };
 
-const ColorPickerContext = createContext<ColorPickerInterface>(defaultContext);
+export const ColorPickerContext = createContext<ColorPickerInterface>(defaultContext);
 
 interface ColorPickerProviderProps {
     children: ReactNode;

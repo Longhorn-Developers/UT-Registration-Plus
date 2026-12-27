@@ -1,7 +1,7 @@
 import { UserScheduleStore } from '@shared/storage/UserScheduleStore';
 import type { HexColor } from '@shared/types/Color';
 import { UserSchedule } from '@shared/types/UserSchedule';
-import { getColorwayFromColor, getCourseColors, getDarkerShade, getLighterShade } from '@shared/util/colors';
+import { getColorwayFromColor, getCourseColors, getDarkerShade, getLighterShade } from '@shared/util/colors/base';
 import { useMemo } from 'react';
 import type { Serializable } from 'src/lib/chrome-extension-toolkit/types';
 
@@ -170,6 +170,27 @@ export async function updateCourseColors(courseID: number, primaryColor: HexColo
 
     updatedCourse.colors.primaryColor = primaryColor;
     updatedCourse.colors.secondaryColor = secondaryColor;
+    newSchedule.courses[updatedCourseIndex] = updatedCourse;
+
+    await replaceSchedule(activeSchedule, newSchedule);
+}
+
+export async function updateCourseWallpaper(courseID: number, wallpaper?: string) {
+    const activeSchedule = getActiveSchedule();
+    const updatedCourseIndex = activeSchedule.courses.findIndex(c => c.uniqueId === courseID);
+
+    if (updatedCourseIndex === -1) {
+        throw new Error(`Course with ID ${courseID} not found`);
+    }
+
+    const newSchedule = new UserSchedule(activeSchedule);
+    const updatedCourse = newSchedule.courses[updatedCourseIndex];
+
+    if (!updatedCourse) {
+        throw new Error(`Course with ID ${courseID} not found`);
+    }
+
+    updatedCourse.wallpaper = wallpaper;
     newSchedule.courses[updatedCourseIndex] = updatedCourse;
 
     await replaceSchedule(activeSchedule, newSchedule);

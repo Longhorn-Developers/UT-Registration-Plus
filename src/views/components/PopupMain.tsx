@@ -8,6 +8,7 @@ import Text from '@views/components/common/Text/Text';
 import { useEnforceScheduleLimit } from '@views/hooks/useEnforceScheduleLimit';
 import useReportIssueDialog from '@views/hooks/useReportIssueDialog';
 import useSchedules, { getActiveSchedule, replaceSchedule, switchSchedule } from '@views/hooks/useSchedules';
+import clsx from 'clsx';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import CalendarDotsFillIcon from '~icons/ph/calendar-dots-fill';
@@ -61,8 +62,12 @@ export default function PopupMain(): JSX.Element {
     }, [activeSchedule.id]);
 
     const handleOpenOptions = async () => {
-        const url = chrome.runtime.getURL('/options.html');
-        background.openNewTab({ url });
+        try {
+            await background.switchToSettingsTab();
+            window.close();
+        } catch (error) {
+            console.error('Failed to open the settings page', error);
+        }
     };
 
     const handleCalendarOpenOnClick = async () => {
@@ -71,9 +76,9 @@ export default function PopupMain(): JSX.Element {
     };
 
     return (
-        <div className='h-screen max-h-full flex flex-col bg-white'>
+        <div className='h-screen max-h-full flex flex-col bg-surface-raised'>
             <div className='px-spacing-6 py-spacing-5'>
-                <div className='flex items-center justify-between bg-white'>
+                <div className='flex items-center justify-between bg-surface-raised'>
                     <SmallLogo />
                     <div className='flex items-center gap-1.5'>
                         <Button
@@ -91,19 +96,21 @@ export default function PopupMain(): JSX.Element {
                             color='ut-black'
                             icon={FlagIcon}
                             title='Send feedback'
+                            className='!text-content-muted'
                             onClick={showReportIssueDialog}
                         />
                         <Button
                             variant='minimal'
                             size='small'
                             color='ut-black'
+                            className='!text-content-muted'
                             onClick={handleOpenOptions}
                             icon={GearSixIcon}
                         />
                     </div>
                 </div>
             </div>
-            <Divider className='bg-ut-offwhite/50' orientation='horizontal' size='100%' />
+            <Divider className='bg-divider/50' orientation='horizontal' size='100%' />
             <div className='px-5 pb-2.5 pt-3.75'>
                 <ScheduleDropdown>
                     <SortableList
@@ -134,14 +141,19 @@ export default function PopupMain(): JSX.Element {
                     <Text variant='p' className='text-center text-ut-gray !font-normal'>
                         {funny}
                     </Text>
-                    <Text variant='small' className='text-center text-black'>
+                    <Text variant='small' className='text-center text-content'>
                         (No courses added)
                     </Text>
                 </div>
             )}
             <div
                 style={{ scrollbarGutter: 'stable' }}
-                className='flex-1 self-stretch overflow-y-scroll pl-spacing-6 pr-[6px]'
+                className={clsx(
+                    'flex-1 self-stretch overflow-y-scroll pl-spacing-6',
+                    // Chrome's 14px scrollbar (ExtensionRoot.module.scss) plus 6px matches the left padding.
+                    // Firefox ignores that scrollbar style and macOS overlay scrollbars take no space, so it gets the full padding.
+                    __BROWSER__ === 'firefox' ? 'pr-spacing-6' : 'pr-[6px]'
+                )}
             >
                 {activeSchedule?.courses?.length > 0 && (
                     <SortableList

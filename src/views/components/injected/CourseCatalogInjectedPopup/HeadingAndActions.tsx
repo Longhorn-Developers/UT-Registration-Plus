@@ -4,6 +4,7 @@ import { background } from '@shared/messages';
 import type { Course } from '@shared/types/Course';
 import type Instructor from '@shared/types/Instructor';
 import type { UserSchedule } from '@shared/types/UserSchedule';
+import { getCourseSectionsUrl } from '@shared/util/courseUrls';
 import { englishStringifyList } from '@shared/util/string';
 import { Button } from '@views/components/common/Button';
 import { Chip, coreMap, flagMap } from '@views/components/common/Chip';
@@ -15,6 +16,7 @@ import { useCalendar } from '@views/contexts/CalendarContext';
 import clsx from 'clsx';
 import type React from 'react';
 import { useRef, useState } from 'react';
+import { useTheme } from 'src/views/contexts/ThemeContext';
 import ArrowUpRightIcon from '~icons/ph/arrow-up-right';
 import CalendarDotsIcon from '~icons/ph/calendar-dots';
 import ChatTextIcon from '~icons/ph/chat-text';
@@ -27,7 +29,6 @@ import MinusIcon from '~icons/ph/minus';
 import PlusIcon from '~icons/ph/plus';
 import SmileyIcon from '~icons/ph/smiley';
 import XIcon from '~icons/ph/x';
-
 import DisplayMeetingInfo from './DisplayMeetingInfo';
 
 const { openNewTab, addCourse, removeCourse, openCESPage, toggleCourseVisibility } = background;
@@ -67,6 +68,7 @@ export default function HeadingAndActions({
     const isHidden = activeSchedule.isCourseHidden(uniqueId);
     const formattedUniqueId = uniqueId.toString().padStart(5, '0');
     const isInCalendar = useCalendar();
+    const { theme } = useTheme();
 
     const [isCopied, setIsCopied] = useState<boolean>(false);
     const lastCopyTime = useRef<number>(0);
@@ -204,12 +206,12 @@ export default function HeadingAndActions({
 
     return (
         <div className='w-full px-2 pb-3 pt-5 text-ut-black'>
-            <div className='flex flex-col'>
+            <div className='flex flex-col text-content'>
                 <div className='flex items-center gap-1'>
-                    <Text variant='h1' className='truncate text-theme-black'>
+                    <Text variant='h1' className='truncate'>
                         {courseName}
                     </Text>
-                    <Text variant='h1' className='flex-1 whitespace-nowrap text-theme-black'>
+                    <Text variant='h1' className='flex-1 whitespace-nowrap'>
                         ({department} {courseNumber})
                     </Text>
                     <Button color='ut-burntorange' variant='minimal' onClick={handleCopy}>
@@ -229,7 +231,7 @@ export default function HeadingAndActions({
                         </div>
                         {formattedUniqueId}
                     </Button>
-                    <button type='button' className='bg-transparent p-0 text-ut-black btn' onClick={onClose}>
+                    <button type='button' className='bg-transparent p-0 btn' onClick={onClose}>
                         <XIcon className='h-6 w-6' />
                     </button>
                 </div>
@@ -282,7 +284,7 @@ export default function HeadingAndActions({
                     onClick={() => {
                         if (isInCalendar) {
                             openNewTab({
-                                url: course.url,
+                                url: getCourseSectionsUrl(course),
                             });
                         } else {
                             background.switchToCalendarTab({});
@@ -290,8 +292,9 @@ export default function HeadingAndActions({
                     }}
                 />
                 <Divider size='1.75rem' orientation='vertical' />
+                {/* Use includes so that alterantive dark themes can still have filled buttons */}
                 <Button
-                    variant='outline'
+                    variant={theme.includes('dark') ? 'filled' : 'outline'}
                     color='ut-blue'
                     icon={ChatTextIcon}
                     onClick={handleOpenRateMyProf}
@@ -300,7 +303,7 @@ export default function HeadingAndActions({
                     RateMyProf
                 </Button>
                 <Button
-                    variant='outline'
+                    variant={theme.includes('dark') ? 'filled' : 'outline'}
                     color='ut-teal'
                     icon={SmileyIcon}
                     onClick={handleOpenCES}
@@ -308,7 +311,12 @@ export default function HeadingAndActions({
                 >
                     CES
                 </Button>
-                <Button variant='outline' color='ut-orange' icon={FileTextIcon} onClick={handleOpenPastSyllabi}>
+                <Button
+                    variant={theme.includes('dark') ? 'filled' : 'outline'}
+                    color='ut-orange'
+                    icon={FileTextIcon}
+                    onClick={handleOpenPastSyllabi}
+                >
                     Past Syllabi
                 </Button>
                 {courseAdded && (
