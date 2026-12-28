@@ -40,40 +40,30 @@ jobs:
             gh api -X GET "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts" -f "name=$1" \
               --jq '.artifacts[0].id // empty'
           }
-          ID=$(artifact_id "$NAME")
-          if [ -z "$ID" ]; then
-            echo "Run ${RUN_ID} uploaded no ${NAME} artifact."
+          CHROME_ID=$(artifact_id "$NAME")
+          FIREFOX_ID=$(artifact_id "${NAME}-firefox")
+          if [ -z "$CHROME_ID" ] || [ -z "$FIREFOX_ID" ]; then
+            echo "Run ${RUN_ID} is missing the ${NAME} or ${NAME}-firefox artifact."
             exit 0
           fi
-          # Branches from before Firefox support build only for Chrome, so this one can be missing
-          FIREFOX_ID=$(artifact_id "${NAME}-firefox")
           # Same URLs as upload-artifact's artifact-url output, which isn't readable from this workflow
           ARTIFACTS_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts"
           {
             echo "pr=${PR}"
             echo "name=${NAME}"
-            echo "url=${ARTIFACTS_URL}/${ID}"
-            if [ -n "$FIREFOX_ID" ]; then
-              echo "firefox<<END_FIREFOX"
-              echo "#### Firefox 140 or later"
-              echo "**[Download ${NAME}-firefox.zip](${ARTIFACTS_URL}/${FIREFOX_ID})**"
-              echo
-              echo "1. Unzip it."
-              echo "2. Open \`about:debugging#/runtime/this-firefox\`, click **Load Temporary Add-on**, and pick \`manifest.json\` in the unzipped folder."
-              echo "3. Firefox removes it when you restart, so load it again if you need it."
-              echo "END_FIREFOX"
-            fi
+            echo "chrome_url=${ARTIFACTS_URL}/${CHROME_ID}"
+            echo "firefox_url=${ARTIFACTS_URL}/${FIREFOX_ID}"
           } >> "$GITHUB_OUTPUT"
       - name: Find existing comment
         id: existing
-        if: steps.build.outputs.url != ''
+        if: steps.build.outputs.pr != ''
         uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4.0.0
         with:
           issue-number: ${{ steps.build.outputs.pr }}
           comment-author: github-actions[bot]
           body-includes: <!-- utrp-build-zip -->
       - name: Post or update comment
-        if: steps.build.outputs.url != ''
+        if: steps.build.outputs.pr != ''
         uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
         with:
           issue-number: ${{ steps.build.outputs.pr }}
@@ -85,12 +75,17 @@ jobs:
             Sign in to GitHub first, or the download shows a 404.
 
             #### Chrome
-            **[Download ${{ steps.build.outputs.name }}.zip](${{ steps.build.outputs.url }})**
+            **[Download ${{ steps.build.outputs.name }}.zip](${{ steps.build.outputs.chrome_url }})**
 
             1. Unzip it.
             2. Open `chrome://extensions`, turn on **Developer mode**, and drag the unzipped folder onto the page.
             3. If the store version of UTRP is installed, turn it off first so the two don't conflict.
 
-            ${{ steps.build.outputs.firefox }}
+            #### Firefox 140 or later
+            **[Download ${{ steps.build.outputs.name }}-firefox.zip](${{ steps.build.outputs.firefox_url }})**
+
+            1. Unzip it.
+            2. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and pick `manifest.json` in the unzipped folder.
+            3. Firefox removes it when you restart, so load it again if you need it.
 
             This build comes from this PR's code, which may not be reviewed yet, so only install it if you trust the PR. This comment updates each time CI passes on a new commit.
