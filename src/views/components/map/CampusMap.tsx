@@ -191,6 +191,8 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
         });
     }, [selectedDay, processedCourses, getDailyPaths]);
 
+    const hasClasses = selectedDay && processedCourses.some(course => course.day === DAY_MAPPING[selectedDay]);
+
     // Memoized set of important buildings - buildings in active paths or daily routes
     const importantBuildings = useMemo(() => {
         const result = new Set<NodeId>();
@@ -748,6 +750,13 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                 {/* Path Statistics - show when a path is selected */}
                 {selected.start && selected.end && <PathStats startId={selected.start} endId={selected.end} />}
 
+                {/* Message for days with no transitions */}
+                {selectedDay && relevantPaths.length === 0 && (
+                    <div className='rounded-md bg-white/90 p-3 text-xs text-gray-600 shadow-sm'>
+                        {hasClasses ? 'No transitions between classes on this day' : 'No classes on this day'}
+                    </div>
+                )}
+
                 {/* Daily Paths Statistics - show when day is selected */}
                 {relevantPaths.length > 0 && (
                     <div className='rounded-md bg-white/90 p-3 shadow-sm'>
@@ -773,7 +782,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                                 <p className='text-xs text-gray-600'>Totals skip walks with no data</p>
                             )}
                         </div>
-                        <div className='space-y-4'>
+                        <div className='flex flex-col gap-4'>
                             {relevantPaths.map((path, index) => (
                                 <button
                                     type='button'
