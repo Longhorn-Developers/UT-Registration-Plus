@@ -154,11 +154,11 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
             const currentCourse = sortedCourses[i];
             const nextCourse = sortedCourses[i + 1];
 
-            if (currentCourse?.location?.building && nextCourse?.location?.building) {
+            if (currentCourse && nextCourse) {
                 paths.push({
                     // null when the map has no walk data for the building
-                    start: resolveCourseBuilding(currentCourse.location.building),
-                    end: resolveCourseBuilding(nextCourse.location.building),
+                    start: resolveCourseBuilding(currentCourse.location?.building),
+                    end: resolveCourseBuilding(nextCourse.location?.building),
                     startTime: getDismissalTime(currentCourse.normalizedStartTime, currentCourse.normalizedEndTime),
                     endTime: nextCourse.normalizedStartTime,
                     colors: currentCourse.colors,
@@ -713,108 +713,110 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
             </div>
 
             {/* Fixed position controls that don't move with zoom/pan */}
-            <div className='absolute left-8 top-8 z-10 flex flex-col gap-4'>
-                {/* Day Selector */}
-                <DaySelector selectedDay={selectedDay} onDaySelect={handleDaySelect} />
+            <div className='pointer-events-none absolute inset-8 z-10 flex flex-wrap content-start items-start justify-between gap-4 overflow-y-auto'>
+                <div className='pointer-events-auto flex flex-col gap-4'>
+                    {/* Day Selector */}
+                    <DaySelector selectedDay={selectedDay} onDaySelect={handleDaySelect} />
 
-                {/* Zoom and Pan Controls */}
-                <ZoomPanControls
-                    zoomIn={handleZoomIn}
-                    zoomOut={handleZoomOut}
-                    resetZoomPan={handleResetZoomPan}
-                    zoomLevel={zoomLevel}
-                />
+                    {/* Zoom and Pan Controls */}
+                    <ZoomPanControls
+                        zoomIn={handleZoomIn}
+                        zoomOut={handleZoomOut}
+                        resetZoomPan={handleResetZoomPan}
+                        zoomLevel={zoomLevel}
+                    />
 
-                {/* Fullscreen Button */}
-                <FullscreenButton containerRef={mapContainerRef} />
+                    {/* Fullscreen Button */}
+                    <FullscreenButton containerRef={mapContainerRef} />
 
-                {/* Dev Toggles */}
-                <DevToggles
-                    dynamicRendering={dynamicRendering}
-                    showBuildings={showBuildings}
-                    showIntersections={showIntersections}
-                    showWalkways={showWalkways}
-                    showBuildingText={showBuildingText}
-                    showPrioritizedOnly={showPrioritizedOnly}
-                    onToggleDynamicRendering={() => setDynamicRendering(prev => !prev)}
-                    onToggleBuildings={() => setShowBuildings(prev => !prev)}
-                    onToggleIntersections={() => setShowIntersections(prev => !prev)}
-                    onToggleWalkways={() => setShowWalkways(prev => !prev)}
-                    onToggleBuildingText={() => setShowBuildingText(prev => !prev)}
-                    onTogglePrioritizedOnly={() => setShowPrioritizedOnly(prev => !prev)}
-                />
-            </div>
+                    {/* Dev Toggles */}
+                    <DevToggles
+                        dynamicRendering={dynamicRendering}
+                        showBuildings={showBuildings}
+                        showIntersections={showIntersections}
+                        showWalkways={showWalkways}
+                        showBuildingText={showBuildingText}
+                        showPrioritizedOnly={showPrioritizedOnly}
+                        onToggleDynamicRendering={() => setDynamicRendering(prev => !prev)}
+                        onToggleBuildings={() => setShowBuildings(prev => !prev)}
+                        onToggleIntersections={() => setShowIntersections(prev => !prev)}
+                        onToggleWalkways={() => setShowWalkways(prev => !prev)}
+                        onToggleBuildingText={() => setShowBuildingText(prev => !prev)}
+                        onTogglePrioritizedOnly={() => setShowPrioritizedOnly(prev => !prev)}
+                    />
+                </div>
 
-            {/* Path information */}
-            <div className='absolute right-8 top-8 z-10 max-h-[calc(100vh-120px)] flex flex-col gap-4 overflow-y-auto'>
-                {/* Path Statistics - show when a path is selected */}
-                {selected.start && selected.end && <PathStats startId={selected.start} endId={selected.end} />}
+                {/* Path information */}
+                <div className='pointer-events-auto max-w-max flex flex-1 basis-64 flex-col gap-4'>
+                    {/* Path Statistics - show when a path is selected */}
+                    {selected.start && selected.end && <PathStats startId={selected.start} endId={selected.end} />}
 
-                {/* Message for days with no transitions */}
-                {selectedDay && relevantPaths.length === 0 && (
-                    <div className='rounded-md bg-white/90 p-3 text-xs text-gray-600 shadow-sm'>
-                        {hasClasses ? 'No transitions between classes on this day' : 'No classes on this day'}
-                    </div>
-                )}
-
-                {/* Daily Paths Statistics - show when day is selected */}
-                {relevantPaths.length > 0 && (
-                    <div className='rounded-md bg-white/90 p-3 shadow-sm'>
-                        <div className='mb-2'>
-                            <p className='text-sm font-medium'>Daily Transitions</p>
-                            <p className='text-xs text-gray-600'>
-                                Total time:{' '}
-                                {relevantPaths.reduce(
-                                    (total, path) => total + (path.pathStats?.walkingTimeMinutes || 0),
-                                    0
-                                )}{' '}
-                                min
-                            </p>
-                            <p className='text-xs text-gray-600'>
-                                Total distance:{' '}
-                                {relevantPaths.reduce(
-                                    (total, path) => total + (path.pathStats?.distanceInFeet || 0),
-                                    0
-                                )}{' '}
-                                ft
-                            </p>
-                            {relevantPaths.some(path => !path.pathStats) && (
-                                <p className='text-xs text-gray-600'>Totals skip walks with no data</p>
-                            )}
+                    {/* Message for days with no transitions */}
+                    {selectedDay && relevantPaths.length === 0 && (
+                        <div className='rounded-md bg-white/90 p-3 text-xs text-gray-600 shadow-sm'>
+                            {hasClasses ? 'Only one class on this day' : 'No classes on this day'}
                         </div>
-                        <div className='flex flex-col gap-4'>
-                            {relevantPaths.map((path, index) => (
-                                <button
-                                    type='button'
-                                    key={`path-info-${
-                                        // biome-ignore lint/suspicious/noArrayIndexKey: TODO:
-                                        index
-                                    }`}
-                                    className={`space-y-1 text-xs text-left transition-colors duration-200 bg-transparent border-none w-full ${
-                                        toggledPathIndex === index ? 'bg-gray-100' : ''
-                                    }`}
-                                    style={{
-                                        borderLeft: `3px solid ${path.colors?.primaryColor || '#BF5700'}`,
-                                    }}
-                                    onMouseEnter={() => setHoveredPathIndex(index)}
-                                    onMouseLeave={() => setHoveredPathIndex(null)}
-                                    onClick={() => handlePathClick(index)}
-                                >
-                                    <p className='ml-2'>{path.startCourseName}</p>
-                                    <p className='ml-2'>
-                                        {path.pathStats
-                                            ? `(${path.pathStats.walkingTimeMinutes} min, ${path.pathStats.distanceInFeet} ft)`
-                                            : '(no walk data)'}
-                                        {' - '}
-                                        {path.timeBetweenClasses} min transition
-                                        {path.showWarning && ' ⚠️'}
-                                    </p>
-                                    <p className='ml-2'>{path.endCourseName}</p>
-                                </button>
-                            ))}
+                    )}
+
+                    {/* Daily Paths Statistics - show when day is selected */}
+                    {relevantPaths.length > 0 && (
+                        <div className='rounded-md bg-white/90 p-3 shadow-sm'>
+                            <div className='mb-2'>
+                                <p className='text-sm font-medium'>Daily Transitions</p>
+                                <p className='text-xs text-gray-600'>
+                                    Total time:{' '}
+                                    {relevantPaths.reduce(
+                                        (total, path) => total + (path.pathStats?.walkingTimeMinutes || 0),
+                                        0
+                                    )}{' '}
+                                    min
+                                </p>
+                                <p className='text-xs text-gray-600'>
+                                    Total distance:{' '}
+                                    {relevantPaths.reduce(
+                                        (total, path) => total + (path.pathStats?.distanceInFeet || 0),
+                                        0
+                                    )}{' '}
+                                    ft
+                                </p>
+                                {relevantPaths.some(path => !path.pathStats) && (
+                                    <p className='text-xs text-gray-600'>Totals skip walks with no data</p>
+                                )}
+                            </div>
+                            <div className='flex flex-col gap-4'>
+                                {relevantPaths.map((path, index) => (
+                                    <button
+                                        type='button'
+                                        key={`path-info-${
+                                            // biome-ignore lint/suspicious/noArrayIndexKey: TODO:
+                                            index
+                                        }`}
+                                        className={`space-y-1 text-xs text-left transition-colors duration-200 bg-transparent border-none w-full ${
+                                            toggledPathIndex === index ? 'bg-gray-100' : ''
+                                        }`}
+                                        style={{
+                                            borderLeft: `3px solid ${path.colors?.primaryColor || '#BF5700'}`,
+                                        }}
+                                        onMouseEnter={() => setHoveredPathIndex(index)}
+                                        onMouseLeave={() => setHoveredPathIndex(null)}
+                                        onClick={() => handlePathClick(index)}
+                                    >
+                                        <p className='ml-2'>{path.startCourseName}</p>
+                                        <p className='ml-2'>
+                                            {path.pathStats
+                                                ? `(${path.pathStats.walkingTimeMinutes} min, ${path.pathStats.distanceInFeet} ft)`
+                                                : '(no walk data)'}
+                                            {' - '}
+                                            {path.timeBetweenClasses} min transition
+                                            {path.showWarning && ' ⚠️'}
+                                        </p>
+                                        <p className='ml-2'>{path.endCourseName}</p>
+                                    </button>
+                                ))}
+                            </div>
                         </div>
-                    </div>
-                )}
+                    )}
+                </div>
             </div>
         </div>
     );
