@@ -164,6 +164,9 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                     colors: currentCourse.colors,
                     startCourseName: currentCourse.fullName,
                     endCourseName: nextCourse.fullName,
+                    bothOnline:
+                        currentCourse.course.instructionMode === 'Online' &&
+                        nextCourse.course.instructionMode === 'Online',
                 });
             }
         }
@@ -183,8 +186,8 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
             const pathStats =
                 path.start && path.end ? calcDirectPathStats({ startId: path.start, endId: path.end }) : null;
 
-            // Fall back to a 15 minute cutoff if walk time is unknown
-            let showWarning = timeBetweenClasses <= 15;
+            // Fall back to a 15 minute cutoff if walk time is unknown (unless both classes are online)
+            let showWarning = timeBetweenClasses <= 15 && !path.bothOnline;
             if (pathStats) showWarning = timeBetweenClasses <= pathStats.walkingTimeMinutes;
 
             return { ...path, pathStats, timeBetweenClasses, showWarning };
@@ -713,8 +716,8 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
             </div>
 
             {/* Fixed position controls that don't move with zoom/pan */}
-            <div className='pointer-events-none absolute inset-8 z-10 flex flex-wrap content-start items-start justify-between gap-4 overflow-y-auto'>
-                <div className='pointer-events-auto flex flex-col gap-4'>
+            <div className='pointer-events-none absolute inset-8 z-10 max-h-[calc(100vh-12rem)] flex flex-col items-start gap-4 xl:flex-row xl:justify-between'>
+                <div className='pointer-events-auto flex flex-none flex-col gap-4'>
                     {/* Day Selector */}
                     <DaySelector selectedDay={selectedDay} onDaySelect={handleDaySelect} />
 
@@ -747,7 +750,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
                 </div>
 
                 {/* Path information */}
-                <div className='pointer-events-auto max-w-max flex flex-1 basis-64 flex-col gap-4'>
+                <div className='pointer-events-auto max-h-full max-w-full min-h-0 min-w-[min(14.25rem,100%+2rem)] flex flex-col gap-4'>
                     {/* Path Statistics - show when a path is selected */}
                     {selected.start && selected.end && <PathStats startId={selected.start} endId={selected.end} />}
 
@@ -760,7 +763,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
 
                     {/* Daily Paths Statistics - show when day is selected */}
                     {relevantPaths.length > 0 && (
-                        <div className='rounded-md bg-white/90 p-3 shadow-sm'>
+                        <div className='min-h-40 overflow-x-hidden overflow-y-auto rounded-md bg-white/90 p-3 shadow-sm'>
                             <div className='mb-2'>
                                 <p className='text-sm font-medium'>Daily Transitions</p>
                                 <p className='text-xs text-gray-600'>
