@@ -131,7 +131,6 @@ function workspace(files: Record<string, string> = {}) {
                 PR: JSON.stringify({ ...pr, ...change }),
                 ACTION: action,
                 TAG_REPO: '1',
-                TAG_OPEN: '2',
                 GITHUB_SERVER_URL: 'https://github.com',
                 GITHUB_REPOSITORY: 'org/repo',
                 GITHUB_RUN_ID: '1',

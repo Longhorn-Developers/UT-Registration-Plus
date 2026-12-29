@@ -80,7 +80,6 @@ jobs:
       queue: max
     env: &forum_tags
       TAG_REPO: "1299960400053276712"
-      TAG_OPEN: "1340255735321464914"
     steps:
       - name: Sync Discord forum post
         env:
@@ -213,12 +212,11 @@ jobs:
               --arg suffix " - #$PR_NUMBER" \
               --arg content "$POST_CONTENT" \
               --arg tag_repo "$TAG_REPO" \
-              --arg tag_open "$TAG_OPEN" \
               '(100 - ($suffix | length)) as $max
               | {
                   thread_name: ((if ($title | length) > $max then ($title | .[:($max - 1)]) + "…" else $title end) + $suffix),
                   content: $content,
-                  applied_tags: [$tag_repo, $tag_open],
+                  applied_tags: [$tag_repo],
                   allowed_mentions: {parse: []}
                 }')
 
