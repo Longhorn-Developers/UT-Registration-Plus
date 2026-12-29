@@ -85,7 +85,7 @@ jobs:
             **[Download ${{ steps.build.outputs.name }}-firefox.zip](${{ steps.build.outputs.firefox_url }})**
 
             1. Unzip it.
-            2. If the store version of UTRP is installed, turn it off first so the two don't conflict.
+            2. If the store version of UTRP is installed, this build replaces it until you restart Firefox and uses your saved schedules. To keep them safe, test in a separate Firefox profile.
             3. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and pick `manifest.json` in the unzipped folder.
             4. Firefox removes it when you restart, so load it again if you need it.
 
