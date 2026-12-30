@@ -15,6 +15,7 @@ permissions:
 # Handle one run per PR branch at a time, so two quick events never post the same comment twice
 concurrency:
   group: pr-welcome-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+  queue: max
 jobs:
   comment:
     if: github.event.workflow_run.event == 'pull_request'
