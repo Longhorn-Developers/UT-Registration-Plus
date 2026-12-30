@@ -1,0 +1,109 @@
+name: PR Welcome and Title Help
+# After Validate PR Title finishes, welcome new PRs and explain how to fix a title that failed. Uses
+# workflow_run so the token can comment on fork PRs too. This runs with a write token and a secret, so
+# never check out or run PR code here, and pass PR-controlled values (like the branch name) through env
+# instead of writing them into a script.
+# GitHub only reads this file from the default branch, so edits take effect once merged to main.
+on:
+  workflow_run:
+    workflows:
+      - Validate PR Title
+    types:
+      - completed
+permissions:
+  pull-requests: write
+# Handle one run per PR branch at a time, so two quick events never post the same comment twice
+concurrency:
+  group: pr-welcome-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          # workflow_run doesn't list fork PRs, so find the open PR by its head branch and commit
+          pr=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f "head=${HEAD_OWNER}:${HEAD_BRANCH}" \
+            --jq "[.[] | select(.head.sha == \"${HEAD_SHA}\" and .user.login != \"dependabot[bot]\")][0] // empty | [.number, .user.login, .created_at] | @tsv")
+          if [[ -z "$pr" ]]; then
+            echo "No open PR from a contributor has head ${HEAD_SHA}."
+            exit 0
+          fi
+          IFS=$'\t' read -r number author created_at <<<"$pr"
+          # workflow_run doesn't say what happened to the PR, so count a run from its first 5 minutes as new.
+          # A run that waited for approval keeps its original time.
+          age=$(( $(date -d "$RUN_CREATED_AT" +%s) - $(date -d "$created_at" +%s) ))
+          {
+            echo "number=${number}"
+            echo "author=${author}"
+            echo "new=$(( age < 300 ))"
+          } >> "$GITHUB_OUTPUT"
+      - name: Welcome contributor
+        if: steps.pr.outputs.new == '1'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Fine-grained token from a Longhorn Developers member, authorized for the org with Members: read.
+          ORG_MEMBERS_READ_TOKEN: ${{ secrets.ORG_MEMBERS_READ_TOKEN }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          PR_AUTHOR: ${{ steps.pr.outputs.author }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          comments="repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments"
+          existing=$(gh api --paginate "$comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- utrp-pr-welcome -->"))) | .id')
+
+          membership=unknown
+          if [[ -n "$ORG_MEMBERS_READ_TOKEN" ]]; then
+            membership=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' \
+              --header "Authorization: Bearer ${ORG_MEMBERS_READ_TOKEN}" \
+              "${GITHUB_API_URL}/orgs/Longhorn-Developers/members/${PR_AUTHOR}") || membership=unknown
+          fi
+
+          docs="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${DEFAULT_BRANCH}"
+          body="<!-- utrp-pr-welcome -->"$'\n'"Thanks for contributing to UTRP! See our [contributing guide](${docs}/CONTRIBUTING.md) for setup, tests, and PR conventions."
+          if [[ "$membership" != 204 ]]; then
+            body+=$'\n\n'"Please also read our [Code of Conduct](${docs}/CODE_OF_CONDUCT.md)."
+          fi
+          if [[ "$membership" != 204 && "$membership" != 404 ]]; then
+            echo '::warning::Unable to check Longhorn Developers membership. Verify ORG_MEMBERS_READ_TOKEN and its organization access.'
+          fi
+
+          if [[ -n "$existing" ]]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing%%$'\n'*}" -f "body=${body}" --silent
+          else
+            gh api --method POST "$comments" -f "body=${body}" --silent
+          fi
+      - name: Explain how to fix the title
+        if: steps.pr.outputs.number != '' && github.event.workflow_run.conclusion == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          BODY: |
+            <!-- utrp-pr-title-help -->
+            Your pull request title did not conform to [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/) standards. Our upcoming automated release pipeline will automatically determine
+            the proper release version based on your pull request title.
+            **Cheat Sheet**
+            - feat: A new feature
+            - fix: A bug fix
+            - docs: Documentation only changes
+            - style: Changes that do not affect the meaning of the code (white-space, formatting, missing semi-colons, etc)
+            - refactor: A code change that neither fixes a bug nor adds a feature
+            - perf: A code change that improves performance
+            - test: Adding missing tests or correcting existing tests
+            - build: Changes that affect the build system or external dependencies (example scopes: gulp, broccoli, npm)
+            - ci: Changes to our CI configuration files and scripts (example scopes: Travis, Circle, BrowserStack, SauceLabs)
+            - chore: Other changes that don't modify src or test files
+            - revert: Reverts a previous commit
+        run: |
+          comments="repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments"
+          existing=$(gh api --paginate "$comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- utrp-pr-title-help -->"))) | .id')
+          if [[ -z "$existing" ]]; then
+            gh api --method POST "$comments" -f "body=${BODY}" --silent
+          fi
