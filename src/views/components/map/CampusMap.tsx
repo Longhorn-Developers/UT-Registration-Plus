@@ -763,7 +763,7 @@ export default function CampusMap({ processedCourses }: CampusMapProps): React.J
 
                     {/* Daily Paths Statistics - show when day is selected */}
                     {relevantPaths.length > 0 && (
-                        <div className='min-h-40 overflow-x-hidden overflow-y-auto rounded-md bg-white/90 p-3 shadow-sm'>
+                        <div className='min-h-40 overflow-x-hidden overflow-y-auto overscroll-contain rounded-md bg-white/90 p-3 shadow-sm'>
                             <div className='mb-2'>
                                 <p className='text-sm font-medium'>Daily Transitions</p>
                                 <p className='text-xs text-gray-600'>
