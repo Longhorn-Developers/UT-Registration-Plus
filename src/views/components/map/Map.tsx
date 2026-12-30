@@ -106,7 +106,13 @@ export default function UTRPMap(): JSX.Element {
     ) {
         const { days, location, startTime, endTime } = meeting;
         const time = meeting.getTimeString({ separator: '-' });
-        const timeAndLocation = `${time}${location ? ` - ${location.building} ${location.room}` : ''}`;
+
+        // Differentiate between online courses and courses without a room listed
+        let place = 'No room listed';
+        if (location) place = `${location.building} ${location.room}`;
+        else if (course.instructionMode === 'Online') place = 'Online';
+
+        const timeAndLocation = `${time} - ${place}`;
 
         const midnightIndex = 1440;
         const normalizingTimeFactor = 720;
