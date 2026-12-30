@@ -69,7 +69,18 @@ All build tools run locally and are open source:
 [UnoCSS](https://github.com/unocss/unocss),
 [Sass](https://github.com/sass/dart-sass), and
 [web-ext](https://github.com/mozilla/web-ext).
-The SQLite WebAssembly runtime comes from [sql.js](https://github.com/sql-js/sql.js).
+Grade distributions use [sql.js](https://github.com/sql-js/sql.js). The version
+is pinned in `package.json` and its integrity hash is in `pnpm-lock.yaml`.
+`src/views/lib/database/initializeDB.ts` imports the JavaScript loader and
+`sql.js/dist/sql-wasm.wasm` from that package. To verify the bundled binary
+after building on macOS or Linux, run:
+
+```bash
+shasum -a 256 node_modules/sql.js/dist/sql-wasm.wasm
+find dist/firefox -name '*.wasm' -exec shasum -a 256 {} \;
+```
+
+The packaged SQLite runtime should match the installed binary.
 
 ## Loading the Extension Manually
 
@@ -123,15 +134,11 @@ for the upload screens.
 
 ## Verification and Remaining Review
 
-On November 23, 2026, two fresh extractions of commit
-`1e46ecd09dd75460bb16e05a2410927ef6d74eb6` (`firefox-support`) were built in the
-environment above. All 102 extension files and extracted add-on ZIP contents matched.
-
-web-ext 10.8.0 reported **0 errors, 0 notices, and 11 warnings**: one about the
-Android minimum version and data-collection manifest key, and ten about dynamic
-HTML assignments/calls in generated bundles. These still need review. No AMO
-upload or manual Firefox runtime test was performed. These results apply to
-that commit, before the current README edits.
+AMO source commit `$Format:%H$`.
+The packaging script uses `git archive` to fill in the full commit SHA. In a Git
+checkout, run `git rev-parse HEAD` to resolve the placeholder. In the source ZIP,
+verify that the SHA matches `commit` in `firefox-review-build.json`, which also
+records the branch. See the AMO reviewer notes for build and lint results.
 
 Error and performance reporting can be managed in Settings, below Reduced Motion.
 Reporting defaults to on in Chrome. In Firefox, it stays off until the required
