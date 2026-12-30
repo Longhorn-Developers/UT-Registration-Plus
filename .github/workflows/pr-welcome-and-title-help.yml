@@ -1,8 +1,8 @@
 name: PR Welcome and Title Help
-# After Validate PR Title finishes, welcome new PRs and explain how to fix a title that failed. Uses
-# workflow_run so the token can comment on fork PRs too. This runs with a write token and a secret, so
-# never check out or run PR code here, and pass PR-controlled values (like the branch name) through env
-# instead of writing them into a script.
+# After Validate PR Title finishes, welcome any PR without a welcome comment and explain how to fix a
+# title that failed. Uses workflow_run so the token can comment on fork PRs too. This runs with a write
+# token and a secret, so never check out or run PR code here, and pass PR-controlled values (like the
+# branch name) through env instead of writing them into a script.
 # GitHub only reads this file from the default branch, so edits take effect once merged to main.
 on:
   workflow_run:
@@ -24,29 +24,24 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RUN_CREATED_AT: ${{ github.event.workflow_run.created_at }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           # workflow_run doesn't list fork PRs, so find the open PR by its head branch and commit
           pr=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f "head=${HEAD_OWNER}:${HEAD_BRANCH}" \
-            --jq "[.[] | select(.head.sha == \"${HEAD_SHA}\" and .user.login != \"dependabot[bot]\")][0] // empty | [.number, .user.login, .created_at] | @tsv")
+            --jq "[.[] | select(.head.sha == \"${HEAD_SHA}\" and .user.login != \"dependabot[bot]\")][0] // empty | [.number, .user.login] | @tsv")
           if [[ -z "$pr" ]]; then
             echo "No open PR from a contributor has head ${HEAD_SHA}."
             exit 0
           fi
-          IFS=$'\t' read -r number author created_at <<<"$pr"
-          # workflow_run doesn't say what happened to the PR, so count a run from its first 5 minutes as new.
-          # A run that waited for approval keeps its original time.
-          age=$(( $(date -d "$RUN_CREATED_AT" +%s) - $(date -d "$created_at" +%s) ))
+          IFS=$'\t' read -r number author <<<"$pr"
           {
             echo "number=${number}"
             echo "author=${author}"
-            echo "new=$(( age < 300 ))"
           } >> "$GITHUB_OUTPUT"
       - name: Welcome contributor
-        if: steps.pr.outputs.new == '1'
+        if: steps.pr.outputs.number != ''
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -58,6 +53,7 @@ jobs:
         run: |
           comments="repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments"
           existing=$(gh api --paginate "$comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- utrp-pr-welcome -->"))) | .id')
+          if [[ -n "$existing" ]]; then exit 0; fi
 
           membership=unknown
           if [[ -n "$ORG_MEMBERS_READ_TOKEN" ]]; then
@@ -75,11 +71,7 @@ jobs:
             echo '::warning::Unable to check Longhorn Developers membership. Verify ORG_MEMBERS_READ_TOKEN and its organization access.'
           fi
 
-          if [[ -n "$existing" ]]; then
-            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing%%$'\n'*}" -f "body=${body}" --silent
-          else
-            gh api --method POST "$comments" -f "body=${body}" --silent
-          fi
+          gh api --method POST "$comments" -f "body=${body}" --silent
       - name: Explain how to fix the title
         if: steps.pr.outputs.number != '' && github.event.workflow_run.conclusion == 'failure'
         env:
