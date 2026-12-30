@@ -23,8 +23,14 @@ export interface IOptionsStore {
     /** whether animations and transitions should be reduced for accessibility */
     enableReducedMotion: boolean;
 
+    /** whether automatic error and performance reports may be sent to Sentry */
+    enableDiagnosticReporting: boolean;
+
     /** whether the calendar sidebar should be shown when the calendar is opened */
     showCalendarSidebar: boolean;
+
+    /** how wide the calendar sidebar is, in px, after dragging its edge */
+    calendarSidebarWidth: number;
 
     /** whether users are allowed to bypass the 10 schedule limit */
     allowMoreSchedules: boolean;
@@ -45,7 +51,9 @@ export const OptionsStore = createSyncStore<IOptionsStore>(
         enableDataRefreshing: true,
         alwaysOpenCalendarInNewTab: false,
         enableReducedMotion: false,
+        enableDiagnosticReporting: true,
         showCalendarSidebar: true,
+        calendarSidebarWidth: 325,
         allowMoreSchedules: false,
         enableThemesBeta: false,
         theme: 'light',

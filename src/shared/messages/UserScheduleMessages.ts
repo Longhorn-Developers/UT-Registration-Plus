@@ -16,9 +16,9 @@ export interface UserScheduleMessages {
      * cannot make cross-origin requests directly.
      *
      * @param data - The URL to fetch, HTTP method, optional body, and desired response format.
-     * @returns The response body as a string.
+     * @returns The response body as a string, or null if the fetch failed.
      */
-    fetchFromUrl: (data: { url: string; method: string; body?: string; response: 'json' | 'text' }) => string;
+    fetchFromUrl: (data: { url: string; method: string; body?: string; response: 'json' | 'text' }) => string | null;
 
     /**
      * Remove a course from a schedule

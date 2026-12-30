@@ -3,6 +3,17 @@ import type { Graph, MapNode, NodeCoordinates, NodeId } from './types';
 import { isValidNode, NEIGHBOR_DISTANCE_THRESHOLD } from './types';
 
 /**
+ * Finds the campus map node for a course's building code.
+ *
+ * @param building - The building code from the course's location, such as "GDC".
+ * @returns The ID of the building's map node, or null if the building is missing or has no node.
+ */
+export const resolveCourseBuilding = (building?: string): NodeId | null => {
+    const id = building?.trim().toUpperCase();
+    return id && graphNodes[id]?.type === 'building' ? id : null;
+};
+
+/**
  * Calculates the Euclidean distance between two points.
  *
  * @param point1 - The coordinates of the first point.
@@ -108,4 +119,20 @@ export const getMidpoint = (startId: string, endId: string) => {
         x: (startNode.x + endNode.x) / 2,
         y: (startNode.y + endNode.y) / 2,
     };
+};
+
+/**
+ * Calculates when a class actually lets out, since UT classes end before their listed end time.
+ * Classes up to an hour long end 10 minutes early, and 1.5 hour classes end 15 minutes early.
+ * UT doesn't officially list a time for classes longer than that, so 15 minutes is used as an estimate.
+ *
+ * @param startTime - The listed start time, in minutes since midnight.
+ * @param endTime - The listed end time, in minutes since midnight.
+ * @returns The dismissal time, in minutes since midnight.
+ */
+export const getDismissalTime = (startTime: number, endTime: number): number => {
+    const classLength = endTime - startTime;
+
+    if (classLength <= 60) return endTime - 10;
+    return endTime - 15;
 };
