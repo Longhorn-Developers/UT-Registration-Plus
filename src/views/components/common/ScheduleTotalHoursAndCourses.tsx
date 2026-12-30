@@ -11,6 +11,7 @@ export interface ScheduleTotalHoursAndCoursesProps {
     scheduleName: string;
     totalHours: number;
     totalCourses: number;
+    size?: 'small';
 }
 
 /**
@@ -19,6 +20,7 @@ export interface ScheduleTotalHoursAndCoursesProps {
  * @param scheduleName - The name of the schedule.
  * @param totalHours - The total number of hours.
  * @param totalCourses - The total number of courses.
+ * @param size - The size of the component, where small shows a smaller, brand-colored name.
  * @returns The rendered ScheduleTotalHoursAndCourses component.
  */
 export default function ScheduleTotalHoursAndCourses({
@@ -26,7 +28,10 @@ export default function ScheduleTotalHoursAndCourses({
     scheduleName,
     totalHours,
     totalCourses,
+    size,
 }: ScheduleTotalHoursAndCoursesProps): JSX.Element {
+    const isSmall = size === 'small';
+    const nameColor = isSmall ? 'text-ut-burntorange' : 'text-content';
     const [isEditingName, setIsEditingName] = useState(false);
     const [displayName, setDisplayName] = useState(scheduleName);
     const [editorValue, setEditorValue] = useState(scheduleName);
@@ -83,12 +88,12 @@ export default function ScheduleTotalHoursAndCourses({
     };
 
     return (
-        <div className='gap-0.5 grid'>
+        <div className={`gap-0.5 grid ${isSmall ? 'min-w-0 flex-1' : ''}`}>
             {isEditingName ? (
                 <Text
-                    variant='h1'
+                    variant={isSmall ? 'h3' : 'h1'}
                     as='input'
-                    className='block min-w-0 w-full text-content flex-initial overflow-hidden border-0 bg-transparent px-0 outline-blue-500'
+                    className={`block min-w-0 w-full ${nameColor} flex-initial overflow-hidden border-0 bg-transparent px-0 outline-blue-500`}
                     value={editorValue}
                     onChange={e => setEditorValue(e.target.value)}
                     onBlur={handleBlur}
@@ -97,10 +102,10 @@ export default function ScheduleTotalHoursAndCourses({
                 />
             ) : (
                 <Text
-                    className={`block truncate text-content flex-initial overflow-hidden ${
+                    className={`block truncate ${nameColor} flex-initial overflow-hidden ${
                         scheduleId ? 'cursor-pointer' : 'cursor-text'
                     }`}
-                    variant='h1'
+                    variant={isSmall ? 'h3' : 'h1'}
                     as='div'
                     onDoubleClick={() => {
                         if (!scheduleId) {
@@ -113,7 +118,11 @@ export default function ScheduleTotalHoursAndCourses({
                     {displayName}
                 </Text>
             )}
-            <Text variant='h4' as='p' className='text-ut-burntorange dark:text-content-muted inline-flex gap-3'>
+            <Text
+                variant='h4'
+                as='p'
+                className={`${isSmall ? 'text-content' : 'text-ut-burntorange dark:text-content-muted'} inline-flex gap-3`}
+            >
                 <span>
                     {totalHours}&nbsp;
                     <span className='ml-0.5 uppercase'>{totalHours === 1 ? 'Hour' : 'Hours'}</span>
